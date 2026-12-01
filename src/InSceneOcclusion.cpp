@@ -302,11 +302,11 @@ float main(PS_INPUT input) : SV_Depth
 			if (!renderer)
 				return target;
 			const auto& ds = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGET_DEPTHSTENCIL::kMAIN];
-			target.dsv = ds.views[0];
-			target.srv = ds.depthSRV;
+			target.dsv = REX::W32::AsReal(ds.views[0]);
+			target.srv = REX::W32::AsReal(ds.depthSRV);
 			if (ds.texture) {
 				D3D11_TEXTURE2D_DESC desc{};
-				ds.texture->GetDesc(&desc);
+				ds.texture->GetDesc(REX::W32::AsW32(&desc));
 				target.width = desc.Width;
 				target.height = desc.Height;
 			}

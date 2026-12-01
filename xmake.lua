@@ -1,7 +1,7 @@
 -- ImGuiVRHelper xmake build script
 -- SPDX-License-Identifier: GPL-3.0-or-later WITH LicenseRef-Modding-Exception
 
-set_xmakever("2.8.2")
+set_xmakever("3.0.0")
 
 set_config("rex_ini", true)
 
@@ -15,6 +15,7 @@ local ver = version:split("%.")
 set_version(version)
 
 set_languages("c++23")
+set_encodings("utf-8")
 set_warnings("allextra")
 set_policy("package.requires_lock", true)
 add_rules("mode.debug", "mode.releasedbg")
@@ -23,7 +24,7 @@ add_rules("plugin.vsxmake.autoupdate")
 
 -- Runtime dependencies. Pinned versions resolved into xmake-requires.lock.
 add_requires("openvr")
-add_requires("imgui", { configs = { dx11 = true, win32 = true } })
+add_requires("imgui 1.92.9", { configs = { dx11 = true, win32 = true } })
 add_requires("nlohmann_json") -- still needed for ImportLegacySettings (SCS-shaped blob)
 add_requires("toml++") -- helper's own settings file
 add_requires("directxtk") -- SimpleMath, used for matrix helpers in VRUtils

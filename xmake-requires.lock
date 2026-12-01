@@ -14,10 +14,13 @@
         ["cmake#31fecfc4"] = {
             repo = {
                 branch = "master",
-                commit = "b0b316eb13e79e5ea7e7a56b80117a3526dedeeb",
+                commit = "0867ca056225d0f170e71cf1a9a8b3b03f81d2e0",
                 url = "https://gitlab.com/tboox/xmake-repo.git"
             },
             version = "4.3.0"
+        },
+        ["commonlib-shared 2026.11.16#8a042c63"] = {
+            version = "2026.11.16"
         },
         ["devbench-api 1.5.0#31fecfc4"] = {
             repo = {
@@ -28,7 +31,7 @@
         ["directxmath 2024.02#31fecfc4"] = {
             repo = {
                 branch = "master",
-                commit = "b0b316eb13e79e5ea7e7a56b80117a3526dedeeb",
+                commit = "3593a16411912340838c119b124cd7ea5b15aa19",
                 url = "https://gitlab.com/tboox/xmake-repo.git"
             },
             version = "2024.02"
@@ -36,23 +39,23 @@
         ["directxtk 24.2.0#31fecfc4"] = {
             repo = {
                 branch = "master",
-                commit = "b0b316eb13e79e5ea7e7a56b80117a3526dedeeb",
+                commit = "3593a16411912340838c119b124cd7ea5b15aa19",
                 url = "https://gitlab.com/tboox/xmake-repo.git"
             },
             version = "24.2.0"
         },
-        ["imgui#de758ad8"] = {
+        ["imgui 1.92.9#de758ad8"] = {
             repo = {
                 branch = "master",
-                commit = "b0b316eb13e79e5ea7e7a56b80117a3526dedeeb",
+                commit = "0867ca056225d0f170e71cf1a9a8b3b03f81d2e0",
                 url = "https://gitlab.com/tboox/xmake-repo.git"
             },
-            version = "v1.92.0"
+            version = "v1.92.9"
         },
         ["ninja#31fecfc4"] = {
             repo = {
                 branch = "master",
-                commit = "b0b316eb13e79e5ea7e7a56b80117a3526dedeeb",
+                commit = "0867ca056225d0f170e71cf1a9a8b3b03f81d2e0",
                 url = "https://gitlab.com/tboox/xmake-repo.git"
             },
             version = "1.13.0"
@@ -60,7 +63,7 @@
         ["nlohmann_json#31fecfc4"] = {
             repo = {
                 branch = "master",
-                commit = "b0b316eb13e79e5ea7e7a56b80117a3526dedeeb",
+                commit = "3593a16411912340838c119b124cd7ea5b15aa19",
                 url = "https://gitlab.com/tboox/xmake-repo.git"
             },
             version = "v3.12.0"
@@ -82,20 +85,11 @@
             },
             version = "v8.92"
         },
-        ["simpleini v4.25#31fecfc4"] = {
-            branch = "v4.25",
-            repo = {
-                branch = "master",
-                commit = "b0b316eb13e79e5ea7e7a56b80117a3526dedeeb",
-                url = "https://gitlab.com/tboox/xmake-repo.git"
-            },
-            version = "v4.25"
-        },
         ["spdlog v1.16.0#9c36f0a9"] = {
             branch = "v1.16.0",
             repo = {
                 branch = "master",
-                commit = "b0b316eb13e79e5ea7e7a56b80117a3526dedeeb",
+                commit = "3593a16411912340838c119b124cd7ea5b15aa19",
                 url = "https://gitlab.com/tboox/xmake-repo.git"
             },
             version = "v1.16.0"
