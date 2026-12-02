@@ -10,6 +10,7 @@
 #include "OverlayDrag.h"
 
 #include "Overlay.h"
+#include "internal/OverlayPlacement.h"
 #include "internal/VRUtils.h"
 
 #include <RE/B/BSOpenVR.h>
@@ -87,6 +88,16 @@ namespace ImGuiVRHelper::OverlayDrag
 				s.hmdOffsetX = local.x;
 				s.hmdOffsetY = local.y;
 				s.hmdOffsetZ = local.z;
+				if (Overlay::ClampHMDOffsets(s)) {
+					// Re-anchor live FixedWorld quad too; releasing behind the HMD would strand it there.
+					const Vector3 clampedWorld = Vector3::Transform(
+						Vector3(s.hmdOffsetX, s.hmdOffsetY, s.hmdOffsetZ), hmd);
+					state.fixedWorld.m._41 = clampedWorld.x;
+					state.fixedWorld.m._42 = clampedWorld.y;
+					state.fixedWorld.m._43 = clampedWorld.z;
+					logs::info("OverlayDrag: clamped released FixedWorld offset to ({:.3f}, {:.3f}, {:.3f})",
+						s.hmdOffsetX, s.hmdOffsetY, s.hmdOffsetZ);
+				}
 			}
 			// Persist on release: the drag updates the live settings in real time,
 			// but nothing else writes them until the menu closes — so without this
@@ -174,6 +185,7 @@ namespace ImGuiVRHelper::OverlayDrag
 							s.hmdOffsetX = drag.initialHMDOffset.x + localDelta.x;
 							s.hmdOffsetY = drag.initialHMDOffset.y + localDelta.y;
 							s.hmdOffsetZ = drag.initialHMDOffset.z + localDelta.z;
+							Overlay::ClampHMDOffsets(s);
 							s.menuScale = drag.initialHMDScale;
 						}
 						break;
@@ -214,7 +226,8 @@ namespace ImGuiVRHelper::OverlayDrag
 						const float depthDelta = -thumbY * depthSpeed;
 						if (drag.mode == DragState::Mode::HMD) {
 							drag.initialHMDOffset.z = std::clamp(
-								drag.initialHMDOffset.z + depthDelta, -10.0f, 10.0f);
+								drag.initialHMDOffset.z + depthDelta,
+								Overlay::Placement::kMinHMDOffsetZ, Overlay::Placement::kMaxHMDOffsetZ);
 						} else if (drag.mode == DragState::Mode::Controller) {
 							drag.initialControllerOffset.z = std::clamp(
 								drag.initialControllerOffset.z + depthDelta, -10.0f, 10.0f);
@@ -233,9 +246,14 @@ namespace ImGuiVRHelper::OverlayDrag
 									drag.initialOverlayMatrix._41 - hmdMatrix._41,
 									drag.initialOverlayMatrix._42 - hmdMatrix._42,
 									drag.initialOverlayMatrix._43 - hmdMatrix._43);
-								if (dir.LengthSquared() > 1e-4f) {
-									dir.Normalize();
-									const Vector3 move = dir * (-depthDelta);  // thumb up → push away
+								const float dist = dir.Length();
+								if (dist > 1e-4f) {
+									dir /= dist;
+									// Clamp distance so pulling closer cannot cross the HMD origin and invert `dir`.
+									const float nextDist = std::clamp(dist - depthDelta,
+										-Overlay::Placement::kMaxHMDOffsetZ,
+										-Overlay::Placement::kMinHMDOffsetZ);
+									const Vector3 move = dir * (nextDist - dist);
 									drag.initialOverlayMatrix._41 += move.x;
 									drag.initialOverlayMatrix._42 += move.y;
 									drag.initialOverlayMatrix._43 += move.z;
@@ -549,6 +567,10 @@ namespace ImGuiVRHelper::OverlayDrag
 	{
 		auto& state = Overlay::State::GetSingleton();
 		auto& s = state.settings;
+		if (Overlay::ClampHMDOffsets(s)) {
+			logs::warn("SetFixedToCurrentHMD: clamped HMD offsets to ({:.3f}, {:.3f}, {:.3f})",
+				s.hmdOffsetX, s.hmdOffsetY, s.hmdOffsetZ);
+		}
 		vr::HmdMatrix34_t transform = Util::ComputeOverlayTransformFromHMD(
 			s.hmdOffsetX, s.hmdOffsetY, s.hmdOffsetZ);
 		state.fixedWorld.m = Util::HmdMatrix34ToMatrix(transform);

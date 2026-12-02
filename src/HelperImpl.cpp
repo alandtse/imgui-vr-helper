@@ -20,6 +20,7 @@
 #include "SettingsUI.h"
 #include "ToastHUD.h"
 #include "VRKeyboard.h"
+#include "VRRecenter.h"
 #include "WandPointing.h"
 #include "internal/HUDGeometry.h"
 #include "internal/Profiler.h"
@@ -1124,6 +1125,10 @@ namespace ImGuiVRHelper
 				s.autoResetDistance = j["VRMenuAutoResetDistance"];
 			if (j.contains("mouseDeadzone"))
 				s.mouseDeadzone = j["mouseDeadzone"];
+			if (Overlay::ClampHMDOffsets(s)) {
+				logs::warn("ImportLegacySettings: clamped HMD offsets to ({:.3f}, {:.3f}, {:.3f})",
+					s.hmdOffsetX, s.hmdOffsetY, s.hmdOffsetZ);
+			}
 			Overlay::SaveSettings();
 			logs::info("ImportLegacySettings: merged {} keys, persisted to disk", j.size());
 			return true;
@@ -1916,6 +1921,7 @@ namespace ImGuiVRHelper
 		// Drag state machine + combo recording before the focus reconciler,
 		// which treats ComboRecording::IsActive() as part of "self active".
 		OverlayDrag::UpdateFixedWorldPositioning();
+		VRRecenter::OnFrame();
 		OverlayDrag::Update();
 		ComboRecording::Tick(dt);
 

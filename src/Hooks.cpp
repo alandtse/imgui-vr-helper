@@ -31,6 +31,7 @@
 #include "RuntimeOverlay.h"
 #include "SettingsUI.h"
 #include "VRKeyboard.h"
+#include "VRRecenter.h"
 #include "internal/Detour.h"
 
 #include <RE/B/BSOpenVR.h>
@@ -213,6 +214,7 @@ namespace ImGuiVRHelper::Hooks
 		void InstallRenderPath()
 		{
 			InSceneOverlay::Install();
+			VRRecenter::Install();
 			SettingsUI::Init();
 			HelperImpl::GetSingleton().EnsureSelfClient();
 			HUDOcclusion::Install();
