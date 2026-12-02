@@ -5,6 +5,8 @@
 
 #include "Overlay.h"
 
+#include "internal/OverlayPlacement.h"
+
 #include <toml++/toml.hpp>
 
 #include <algorithm>
@@ -120,6 +122,11 @@ namespace ImGuiVRHelper::Overlay
 					if (auto v = el.value<std::string>())
 						s.overlayOrder.push_back(*v);
 				}
+			}
+
+			if (ClampHMDOffsets(s)) {
+				logs::warn("LoadSettings: clamped out-of-range HMD offsets to ({:.3f}, {:.3f}, {:.3f})",
+					s.hmdOffsetX, s.hmdOffsetY, s.hmdOffsetZ);
 			}
 		}
 
@@ -272,6 +279,7 @@ namespace ImGuiVRHelper::Overlay
 				s.autoResetDistance = j.value("autoResetDistance", s.autoResetDistance);
 				s.mouseDeadzone = j.value("mouseDeadzone", s.mouseDeadzone);
 				s.logLevel = j.value("logLevel", s.logLevel);
+				ClampHMDOffsets(s);
 
 				logs::info("Migrated legacy ImGuiVRHelper.json to in-memory settings; will save as .toml");
 				// Remove the legacy file so we only hit this once. The
@@ -281,6 +289,13 @@ namespace ImGuiVRHelper::Overlay
 				logs::warn("Legacy JSON migration failed: {} — keeping defaults", e.what());
 			}
 		}
+	}
+
+	bool ClampHMDOffsets(Settings& s)
+	{
+		return Placement::ClampHMDOffsets(
+			s.hmdOffsetX, s.hmdOffsetY, s.hmdOffsetZ,
+			Config::kDefaultHMDOffsetX, Config::kDefaultHMDOffsetY, Config::kDefaultHMDOffsetZ);
 	}
 
 	void SaveSettings()

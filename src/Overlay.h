@@ -18,6 +18,7 @@
 #include <openvr.h>
 
 #include "ImGuiVRHelperInput.h"  // InputDeviceType
+#include "internal/OverlayPlacement.h"
 
 namespace ImGuiVRHelper::Overlay
 {
@@ -72,14 +73,14 @@ namespace ImGuiVRHelper::Overlay
 		inline constexpr float kPokeEngageDepthMeters = -0.005f;
 		inline constexpr float kPokeReleaseDepthMeters = 0.020f;
 
-		inline constexpr float kMinGlobalHUDDepthMetres = 0.3f;
+		inline constexpr float kMinGlobalHUDDepthMetres = Placement::kMinGlobalHUDDepthMetres;
 
 		// Fraction of each eye's view the HUD quad covers (see hudCoverage). Min/max
 		// are shared by the settings slider and the render-time clamp so the two
 		// can't disagree.
-		inline constexpr float kDefaultHUDCoverage = 0.5f;
-		inline constexpr float kMinHUDCoverage = 0.2f;
-		inline constexpr float kMaxHUDCoverage = 1.0f;
+		inline constexpr float kDefaultHUDCoverage = Placement::kDefaultHUDCoverage;
+		inline constexpr float kMinHUDCoverage = Placement::kMinHUDCoverage;
+		inline constexpr float kMaxHUDCoverage = Placement::kMaxHUDCoverage;
 
 		// HMD-relative defaults (meters).
 		inline constexpr float kDefaultHMDOffsetX = 0.195f;
@@ -353,6 +354,10 @@ namespace ImGuiVRHelper::Overlay
 	};
 
 	// ---- Singleton ------------------------------------------------------
+
+	/// Clamp `s.hmdOffset{X,Y,Z}` to valid in-front bounds (see
+	/// internal/OverlayPlacement.h). Returns true if any offset changed.
+	bool ClampHMDOffsets(Settings& s);
 
 	/// Persist Settings to Data/SKSE/Plugins/ImGuiVRHelper.toml. Safe to
 	/// call any time after Globals::IsReady().

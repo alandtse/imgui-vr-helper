@@ -18,6 +18,7 @@
 #include "RuntimeOverlay.h"
 #include "Theme.h"
 #include "WandPointing.h"
+#include "internal/OverlayPlacement.h"
 
 #include <RE/B/BSOpenVR.h>
 #include <algorithm>
@@ -184,9 +185,12 @@ namespace ImGuiVRHelper::SettingsUI
 			}
 
 			if (ImGui::CollapsingHeader("HMD-relative offsets")) {
-				ImGui::SliderFloat("X##hmd", &s.hmdOffsetX, -2.0f, 2.0f, "%.3f m");
-				ImGui::SliderFloat("Y##hmd", &s.hmdOffsetY, -2.0f, 2.0f, "%.3f m");
-				ImGui::SliderFloat("Z##hmd", &s.hmdOffsetZ, -3.0f, 0.0f, "%.3f m");
+				ImGui::SliderFloat("X##hmd", &s.hmdOffsetX,
+					Overlay::Placement::kMinHMDOffsetX, Overlay::Placement::kMaxHMDOffsetX, "%.3f m");
+				ImGui::SliderFloat("Y##hmd", &s.hmdOffsetY,
+					Overlay::Placement::kMinHMDOffsetY, Overlay::Placement::kMaxHMDOffsetY, "%.3f m");
+				ImGui::SliderFloat("Z##hmd", &s.hmdOffsetZ,
+					Overlay::Placement::kMinHMDOffsetZ, Overlay::Placement::kMaxHMDOffsetZ, "%.3f m");
 			}
 
 			if (ImGui::CollapsingHeader("Controller-relative offsets")) {
