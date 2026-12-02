@@ -8,6 +8,7 @@
 
 #include <RE/Skyrim.h>
 #include <REX/REX.h>
+#include <REX/W32/Bridge.h>
 #include <SKSE/SKSE.h>
 
 #include <Windows.h>

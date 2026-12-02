@@ -1422,7 +1422,8 @@ float4 main(PS_INPUT input) : SV_TARGET
 		auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
 		if (!renderer)
 			return info;
-		info.srv = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGET_DEPTHSTENCIL::kMAIN].depthSRV;
+		info.srv = REX::W32::AsReal(
+			renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGET_DEPTHSTENCIL::kMAIN].depthSRV);
 		static REL::Relocation<std::uintptr_t> cameraData{ REL::RelocationID(517032, 403540) };
 		info.camNear = *reinterpret_cast<const float*>(cameraData.address() + 0x40);
 		info.camFar = *reinterpret_cast<const float*>(cameraData.address() + 0x44);
