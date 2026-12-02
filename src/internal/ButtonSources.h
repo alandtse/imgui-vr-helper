@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH LicenseRef-Modding-Exception
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace ImGuiVRHelper::ButtonSources
@@ -19,45 +21,31 @@ namespace ImGuiVRHelper::ButtonSources
 
 		bool Set(Source source, uint32_t key, bool down)
 		{
-			if (key >= kKeyCount)
+			const auto idx = static_cast<size_t>(source);
+			if (key >= kKeyCount || idx >= m_masks.size())
 				return false;
 			const uint64_t bit = uint64_t{ 1 } << key;
-			auto& mask = Mask(source);
 			if (down)
-				mask |= bit;
+				m_masks[idx] |= bit;
 			else
-				mask &= ~bit;
+				m_masks[idx] &= ~bit;
 			return true;
 		}
 
-		bool IsDown(uint32_t key) const
+		[[nodiscard]] bool IsDown(uint32_t key) const
 		{
-			return key < kKeyCount && ((m_physical | m_poke | m_injected) & (uint64_t{ 1 } << key));
+			if (key >= kKeyCount)
+				return false;
+			const uint64_t bit = uint64_t{ 1 } << key;
+			return ((m_masks[0] | m_masks[1] | m_masks[2]) & bit) != 0;
 		}
 
 		void Clear()
 		{
-			m_physical = 0;
-			m_poke = 0;
-			m_injected = 0;
+			m_masks.fill(0);
 		}
 
 	private:
-		uint64_t& Mask(Source source)
-		{
-			switch (source) {
-			case Source::Physical:
-				return m_physical;
-			case Source::Poke:
-				return m_poke;
-			case Source::Injected:
-				return m_injected;
-			}
-			return m_injected;
-		}
-
-		uint64_t m_physical = 0;
-		uint64_t m_poke = 0;
-		uint64_t m_injected = 0;
+		std::array<uint64_t, 3> m_masks{};
 	};
 }

@@ -35,11 +35,9 @@ namespace ImGuiVRHelper::Input
 	namespace API = ImGuiVRHelperPluginAPI;
 	using Keys = RE::BSOpenVRControllerDevice::Keys;
 
-	std::span<const ButtonInfo> ButtonTable()
+	namespace
 	{
-		// reKey, wireButton, canonicalKey, name, candidate, diagnostics.
-		// Alternates (Oculus axis-2 grip/touchpad) fold onto their base key.
-		static constexpr ButtonInfo kButtons[] = {
+		constexpr ButtonInfo kButtons[] = {
 			{ Keys::kBY, API::Button::BY, Keys::kBY, "B/Y", true, true },
 			{ Keys::kGrip, API::Button::GripClick, Keys::kGrip, "Grip", true, true },
 			{ Keys::kGripAlt, API::Button::GripClick, Keys::kGrip, "GripAlt", true, true },
@@ -49,6 +47,23 @@ namespace ImGuiVRHelper::Input
 			{ Keys::kTouchpadClick, API::Button::PadClick, Keys::kTouchpadClick, "Touchpad", true, true },
 			{ Keys::kTouchpadAlt, API::Button::PadClick, Keys::kTouchpadClick, "Touchpad Alt", true, false },
 		};
+
+		constexpr bool AllButtonKeysFitSourceMask()
+		{
+			for (const auto& b : kButtons) {
+				if (b.reKey >= ButtonSources::State::kKeyCount)
+					return false;
+			}
+			return true;
+		}
+		static_assert(AllButtonKeysFitSourceMask(),
+			"ButtonTable key code exceeds ButtonSources::State::kKeyCount");
+	}
+
+	std::span<const ButtonInfo> ButtonTable()
+	{
+		// reKey, wireButton, canonicalKey, name, candidate, diagnostics.
+		// Alternates (Oculus axis-2 grip/touchpad) fold onto their base key.
 		return kButtons;
 	}
 
@@ -433,30 +448,11 @@ namespace ImGuiVRHelper::Input
 		g_injectQueue.push_back({ primaryHand, keyCode, pressed });
 	}
 
-	void SetSyntheticButtonState(bool primaryHand, uint32_t keyCode, bool pressed)
-	{
-		// Unlike InjectButton, this updates controller state immediately
-		// instead of queuing for DrainInjected -- for a caller (HelperImpl's
-		// poke hysteresis) that already runs on the same thread and same frame
-		// as the readers (BuildFrame, SettingsUI's raw pump), routing through
-		// the cross-thread queue only adds a full input-thread round-trip of
-		// latency before the press becomes visible, which is exactly the
-		// "doesn't feel immediate" this was written to fix. InjectButton's
-		// queue is still correct for devbench, which calls from a genuinely
-		// different thread and has no same-frame ordering to preserve.
-		auto& state = Overlay::State::GetSingleton();
-		const auto nowSecs = std::chrono::duration<double>(
-			std::chrono::steady_clock::now().time_since_epoch())
-		                         .count();
-		std::scoped_lock lk{ g_controllerStateMutex };
-		auto& target = primaryHand ? state.primaryControllerState : state.secondaryControllerState;
-		auto& sources = g_buttonSources[primaryHand ? 0 : 1];
-		SetButtonSourceLocked(target, sources, ButtonSources::Source::Injected,
-			keyCode, pressed, nowSecs);
-	}
-
 	void SetPokeButtonState(bool primaryHand, uint32_t keyCode, bool pressed)
 	{
+		// Updates controller state immediately instead of queuing via
+		// InjectButton: UpdatePokeContact runs on the render thread inside
+		// DispatchFrame right before BuildFrame reads this state.
 		auto& state = Overlay::State::GetSingleton();
 		const auto nowSecs = std::chrono::duration<double>(
 			std::chrono::steady_clock::now().time_since_epoch())

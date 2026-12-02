@@ -116,10 +116,6 @@ namespace ImGuiVRHelper::Input
 	/// only (called from the PollInputDevices thunk).
 	void DrainInjected();
 
-	/// Apply an injected button event immediately without queueing it.
-	/// Thread-safe and independent of physical and poke-owned button state.
-	void SetSyntheticButtonState(bool primaryHand, uint32_t keyCode, bool pressed);
-
 	/// Set poke-owned button state without overwriting physical or injected state.
 	void SetPokeButtonState(bool primaryHand, uint32_t keyCode, bool pressed);
 }
