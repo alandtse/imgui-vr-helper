@@ -1044,6 +1044,15 @@ float4 main(PS_INPUT input) : SV_TARGET
 		if (g_hookInstalled)
 			return;
 
+		// RenderDoc wraps the D3D11 device, so the eye texture handed to Submit is a
+		// wrapper object; drawing into it and then calling the real Submit faults in
+		// vrclient/d3d11. Skip the hook so the game survives capture.
+		if (GetModuleHandleW(L"renderdoc.dll")) {
+			g_renderDisabled.store(true, std::memory_order_relaxed);
+			logs::warn("InSceneOverlay::Install: renderdoc.dll detected; Submit detour skipped, in-scene overlay disabled");
+			return;
+		}
+
 		auto* openvr = RE::BSOpenVR::GetSingleton();
 		auto* compositor = openvr ? RE::BSOpenVR::GetIVRCompositor() : nullptr;
 		if (!compositor) {

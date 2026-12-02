@@ -251,6 +251,9 @@ namespace ImGuiVRHelper::RuntimeOverlay
 				current = (current + 1) % kLayerBuffers;
 				ID3D11Texture2D* target = layer.texture[current].get();
 				ctx->CopyResource(target, image);
+				// The compositor opens this shared texture cross-process; flush the
+				// copy before submitting it so the consumer cannot race the GPU queue.
+				ctx->Flush();
 				auto& helper = HelperImpl::GetSingleton();
 				if ((helper.GetClientFlags(focusedClient) &
 						ImGuiVRHelperPluginAPI::kClientFlag_OwnCursor) == 0) {
