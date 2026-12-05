@@ -90,6 +90,27 @@ namespace ImGuiVRHelper::Overlay
 			s.toastTopFraction = tomlGet<float>(t, "toastTopFraction", s.toastTopFraction);
 			s.useRuntimeOverlay = tomlGet<bool>(t, "useRuntimeOverlay", s.useRuntimeOverlay);
 			s.hudFitSafeArea = tomlGet<bool>(t, "hudFitSafeArea", s.hudFitSafeArea);
+			// Clamped to the valid VK range: a hand-edited 0x999 would otherwise
+			// reach GetAsyncKeyState as an out-of-range index every input tick.
+			// 0 stays 0 (the documented "disabled" value).
+			{
+				// toml++ stores integers as int64_t, so ask for that and narrow only
+				// after the range check — asking for int directly would silently fall
+				// back to the default for every configured value.
+				const int64_t vk = tomlGet<int64_t>(t, "diagnosticBundleVK",
+					static_cast<int64_t>(s.diagnosticBundleVK));
+				if (vk == 0 || (vk >= 0x08 && vk <= 0xFE))
+					s.diagnosticBundleVK = static_cast<int>(vk);
+			}
+			{
+				// Only the three modifiers the poll can actually check are accepted.
+				// A hand-edited 0x41 would otherwise make the hotkey unreachable with
+				// no explanation, so fall back to the default instead.
+				const int64_t mod = tomlGet<int64_t>(t, "diagnosticBundleModifierVK",
+					static_cast<int64_t>(s.diagnosticBundleModifierVK));
+				if (mod >= 0 && mod <= 0xFF && DiagnosticsKey::IsSupportedModifier(static_cast<int>(mod)))
+					s.diagnosticBundleModifierVK = static_cast<int>(mod);
+			}
 			State::GetSingleton().hasCustomHMDOffsets =
 				t.contains("hmdOffsetX") || t.contains("hmdOffsetY") || t.contains("hmdOffsetZ");
 			// Guard against a hand-edited TOML allocating an enormous panel (each is
@@ -200,7 +221,18 @@ namespace ImGuiVRHelper::Overlay
 			    << "hudDepth = " << s.hudDepth << "  # meters\n"
 			    << "hudCoverage = " << s.hudCoverage << "  # 0.2-1.0 fraction of the view\n"
 			    << "hudFitSafeArea = " << (s.hudFitSafeArea ? "true" : "false")
-			    << "  # clip HUD quad inside the binocular unmasked area\n"
+			    << "  # clip HUD quad inside binocular unmasked area\n"
+			    << "# Write a diagnostics report when this chord is pressed (decimal VK\n"
+			    << "# codes; 119 = F8 and 16 = Shift, so the default is Shift+F8;\n"
+			    << "# diagnosticBundleVK = 0 disables it). A chord is used for the same\n"
+			    << "# reason the menu toggle is Shift+F4: a bare function key collides\n"
+			    << "# with mods, with the game's own control map, and with ENB/ReShade\n"
+			    << "# Key*= numbers. Set diagnosticBundleModifierVK = 0 to require the\n"
+			    << "# bare key, or 17 = Ctrl / 18 = Alt to move the chord. Reports go to\n"
+			    << "# Documents\\ImGuiVRHelper and work even when nothing is drawn, so they\n"
+			    << "# are the way to report \"no menu appears\".\n"
+			    << "diagnosticBundleVK = " << s.diagnosticBundleVK << "\n"
+			    << "diagnosticBundleModifierVK = " << s.diagnosticBundleModifierVK << "\n"
 			    << "# Skip drawing the world where the HUD is fully opaque (alpha 254+).\n"
 			    << "# Experimental; VR only.\n"
 			    << "hudDepthOcclusion = " << (s.hudDepthOcclusion ? "true" : "false") << "\n"

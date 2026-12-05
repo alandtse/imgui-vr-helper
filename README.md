@@ -24,6 +24,63 @@ the mod author.
 - All binds are rebindable in the settings, saved to
   `Data/SKSE/Plugins/ImGuiVRHelper.toml`.
 
+### Reporting "I can't see the menu"
+
+Press **Shift+F8** in game. That writes
+`Documents\ImGuiVRHelper\ImGuiVRHelper-diagnostics-<date>.txt`, a plain-text
+report of the headset's optics and lens mask, the unmasked safe area, which
+backend was chosen, whether the menu is hosted as a native overlay, the panel's
+offset relative to your head, and the panel texture's format. Each value comes
+with a one-line verdict when it explains a known failure, so the file often
+answers the question by itself.
+
+Shift+F8 works even when nothing is drawn -- no menu, no HUD, or a render path that
+latched off -- because it is polled from the input hook rather than from
+anything the helper renders, and the result is a file rather than a message you
+would need to see. Rebind it with `diagnosticBundleVK` and
+`diagnosticBundleModifierVK` (decimal Windows virtual-key codes; `119` is F8 and
+`16` is Shift, so the default is Shift+F8; `diagnosticBundleVK = 0` disables it).
+The same report is available from Settings > Diagnostics, and the log records
+the path it wrote.
+
+A chord is used for the same reason the menu toggle is Shift+F4: a bare
+function key collides with anything a mod binds later, with the game's own
+control map, and with ENB/ReShade `Key*=` numbers that no name-based search would
+ever surface. `Shift+F8` was checked against all three and is clear. You can move
+the chord with `diagnosticBundleModifierVK` (`17` = Ctrl, `18` = Alt).
+
+**F8 on its own is deliberately inert.** The bare key is not ours, so pressing it
+without Shift produces no report, no log line and no state change -- exactly what
+you would see with the plugin absent. Setting `diagnosticBundleModifierVK = 0`
+opts in to the bare key if you really want it.
+
+For the record, the audit behind that choice, because both earlier picks were
+already taken:
+
+- **Mod config files.** `F1` is SKSE Menu Framework's toggle, `F10` is Open
+  Shaders' overlay toggle (`Menu.OverlayToggleKey = 121`) -- the first pick,
+  which would have opened that instead of writing a report -- and `F4` is this
+  mod's own Shift+F4. `END`, `PgUp`/`PgDn`, `HOME`, `PrintScreen` and `ESC` are
+  bound too.
+- **The game's own control map.** Its "Debug overlay" block binds `F4`, `F5`,
+  `F6` and `F12` to real actions (toggle move, toggle minimize, close, camera
+  path), so those are unusable even though no mod claims them. This is the
+  easiest source to forget: the game sees the key before any plugin does.
+- **ENB and ReShade.** Their `Key*=` values are raw virtual-key numbers, so they
+  never show up in a search for "F7". This install's inactive Scenery ENB preset
+  binds `KeyDof = 118` (F7) and `KeyScreenshot = 45` (Insert); ReShade uses
+  `HOME` and `PrintScreen`.
+
+The full table lives in `src/internal/DiagnosticsKey.h` and a unit test fails if
+the default ever becomes a bare key or collides with an entry there -- but it is
+evidence about one install, not a promise about yours, so rebind if you have
+moved something.
+
+Note that no capture of the helper's own texture can show the lens mask or the
+barrel distortion: the compositor applies both after the helper hands the frame
+over. That is why the report carries the mask as tangents and triangle counts
+rather than as a screenshot.
+
 ### Native overlay (experimental)
 
 `useRuntimeOverlay = true` composites the focused menu as a SteamVR runtime
