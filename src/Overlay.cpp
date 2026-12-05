@@ -89,6 +89,9 @@ namespace ImGuiVRHelper::Overlay
 			s.hudSupersample = static_cast<int>(tomlGet<int64_t>(t, "hudSupersample", s.hudSupersample));
 			s.toastTopFraction = tomlGet<float>(t, "toastTopFraction", s.toastTopFraction);
 			s.useRuntimeOverlay = tomlGet<bool>(t, "useRuntimeOverlay", s.useRuntimeOverlay);
+			s.hudFitSafeArea = tomlGet<bool>(t, "hudFitSafeArea", s.hudFitSafeArea);
+			State::GetSingleton().hasCustomHMDOffsets =
+				t.contains("hmdOffsetX") || t.contains("hmdOffsetY") || t.contains("hmdOffsetZ");
 			// Guard against a hand-edited TOML allocating an enormous panel (each is
 			// baseW*baseH*supersample^2*4 bytes) and OOMing the GPU at startup.
 			s.baseWidth = std::clamp(s.baseWidth, 640, 7680);
@@ -196,6 +199,8 @@ namespace ImGuiVRHelper::Overlay
 			    << "# closer than that.\n"
 			    << "hudDepth = " << s.hudDepth << "  # meters\n"
 			    << "hudCoverage = " << s.hudCoverage << "  # 0.2-1.0 fraction of the view\n"
+			    << "hudFitSafeArea = " << (s.hudFitSafeArea ? "true" : "false")
+			    << "  # clip HUD quad inside the binocular unmasked area\n"
 			    << "# Skip drawing the world where the HUD is fully opaque (alpha 254+).\n"
 			    << "# Experimental; VR only.\n"
 			    << "hudDepthOcclusion = " << (s.hudDepthOcclusion ? "true" : "false") << "\n"
@@ -269,6 +274,8 @@ namespace ImGuiVRHelper::Overlay
 				s.hmdOffsetX = j.value("hmdOffsetX", s.hmdOffsetX);
 				s.hmdOffsetY = j.value("hmdOffsetY", s.hmdOffsetY);
 				s.hmdOffsetZ = j.value("hmdOffsetZ", s.hmdOffsetZ);
+				if (j.contains("hmdOffsetX") || j.contains("hmdOffsetY") || j.contains("hmdOffsetZ"))
+					State::GetSingleton().hasCustomHMDOffsets = true;
 				s.controllerOffsetX = j.value("controllerOffsetX", s.controllerOffsetX);
 				s.controllerOffsetY = j.value("controllerOffsetY", s.controllerOffsetY);
 				s.controllerOffsetZ = j.value("controllerOffsetZ", s.controllerOffsetZ);

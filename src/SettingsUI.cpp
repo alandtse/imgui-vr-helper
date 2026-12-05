@@ -14,11 +14,13 @@
 #include "Input.h"
 #include "OpenVRDetection.h"
 #include "Overlay.h"
+#include "OverlayDrag.h"
 #include "PluginVersion.h"
 #include "RuntimeOverlay.h"
 #include "Theme.h"
 #include "WandPointing.h"
 #include "internal/OverlayPlacement.h"
+#include "internal/VRUtils.h"
 
 #include <RE/B/BSOpenVR.h>
 #include <algorithm>
@@ -191,6 +193,41 @@ namespace ImGuiVRHelper::SettingsUI
 					Overlay::Placement::kMinHMDOffsetY, Overlay::Placement::kMaxHMDOffsetY, "%.3f m");
 				ImGui::SliderFloat("Z##hmd", &s.hmdOffsetZ,
 					Overlay::Placement::kMinHMDOffsetZ, Overlay::Placement::kMaxHMDOffsetZ, "%.3f m");
+
+				Util::HMDSafeAreaResult safeArea;
+				Util::HMDEyeGeometry eyeL, eyeR;
+				if (Util::CachedHMDSafeArea(safeArea) &&
+					Util::CachedHMDEyeGeometry(vr::Eye_Left, eyeL) &&
+					Util::CachedHMDEyeGeometry(vr::Eye_Right, eyeR)) {
+					const float panelW = s.menuScale;
+					const float panelH = s.menuScale * Overlay::Config::kOverlayAspect;
+					const auto vis = Util::CheckHeadPanelVisibility(
+						s.hmdOffsetX, s.hmdOffsetY, s.hmdOffsetZ, panelW, panelH, eyeL, eyeR);
+					if (vis.valid && !vis.allCornersVisible) {
+						ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f),
+							"Current panel clips HMD lens mask (%s%s%s%s).",
+							vis.leftEdgeClipped ? "left " : "",
+							vis.rightEdgeClipped ? "right " : "",
+							vis.topEdgeClipped ? "top " : "",
+							vis.bottomEdgeClipped ? "bottom" : "");
+					} else if (vis.valid) {
+						ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.0f),
+							"All panel corners inside binocular unmasked area.");
+					}
+					if (safeArea.valid && ImGui::Button("Fit HMD overlay to safe view")) {
+						Overlay::Placement::ComputeSafePanelOffsets(
+							safeArea.safeTangents, panelW, panelH, -s.hmdOffsetZ,
+							false, s.hmdOffsetX, s.hmdOffsetY, s.hmdOffsetZ);
+						Overlay::State::GetSingleton().hasCustomHMDOffsets = true;
+						if (s.positioningMethod == Overlay::PositioningMethod::FixedWorld)
+							OverlayDrag::SetFixedToCurrentHMD();
+						Overlay::SaveSettings();
+					}
+					if (ImGui::IsItemHovered()) {
+						ImGui::SetTooltip(
+							"Relocate HMD panel offsets inside this headset's unmasked binocular view.");
+					}
+				}
 			}
 
 			if (ImGui::CollapsingHeader("Controller-relative offsets")) {
@@ -639,7 +676,9 @@ namespace ImGuiVRHelper::SettingsUI
 			ImGui::SliderFloat("HUD depth (m)", &s.hudDepth, 0.5f, 3.0f, "%.2f");
 			ImGui::SliderFloat("HUD coverage", &s.hudCoverage, Overlay::Config::kMinHUDCoverage,
 				Overlay::Config::kMaxHUDCoverage, "%.2f");
-			ImGui::TextDisabled("    Fraction of the view the HUD fills; 1.0 may clip at the lens.");
+			ImGui::TextDisabled("    Fraction of the view the HUD fills.");
+			ImGui::Checkbox("Fit HUD to unmasked view", &s.hudFitSafeArea);
+			ImGui::TextDisabled("    Keep HUD edges inside the HMD's binocular unmasked lens area.");
 
 			ImGui::Checkbox("Skip hidden world", &s.hudDepthOcclusion);
 			ImGui::TextDisabled("    Do not draw the scene behind opaque HUD pixels (experimental).");
@@ -747,16 +786,35 @@ namespace ImGuiVRHelper::SettingsUI
 				ImGui::Spacing();
 				ImGui::Separator();
 
-				ImGui::Text("Overlay visible: %s", state.overlayVisible ? "yes" : "no");
-				ImGui::Text("Left-handed: %s", state.lastKnownLeftHandedMode ? "yes" : "no");
-				ImGui::Text("Wand intersecting: %s",
-					state.wandState.isIntersecting ? "yes" : "no");
-				if (state.wandState.isIntersecting) {
-					ImGui::Text("  UV: (%.3f, %.3f)",
-						state.wandState.uvCoordinatesX.load(std::memory_order_relaxed),
-						state.wandState.uvCoordinatesY.load(std::memory_order_relaxed));
+				Util::HMDSafeAreaResult safeArea;
+				Util::HMDEyeGeometry eyeL, eyeR;
+				if (Util::CachedHMDSafeArea(safeArea) &&
+					Util::CachedHMDEyeGeometry(vr::Eye_Left, eyeL) &&
+					Util::CachedHMDEyeGeometry(vr::Eye_Right, eyeR)) {
+					std::string model, driver;
+					Util::CachedHMDIdentifiers(model, driver);
+					ImGui::TextDisabled("HMD optics & lens mask (OpenVR)");
+					ImGui::Text("Model: %s   Driver: %s   IPD: %.2f mm",
+						model.empty() ? "unknown" : model.c_str(),
+						driver.empty() ? "unknown" : driver.c_str(),
+						Util::GetIPDFromHMD() * 1000.0f);
+					ImGui::Text("Raw tan L: [%.3f, %.3f] x [%.3f, %.3f]   cant %.1f deg",
+						eyeL.proj[0], eyeL.proj[1], eyeL.proj[2], eyeL.proj[3], safeArea.eyeCantDeg[0]);
+					ImGui::Text("Raw tan R: [%.3f, %.3f] x [%.3f, %.3f]   cant %.1f deg",
+						eyeR.proj[0], eyeR.proj[1], eyeR.proj[2], eyeR.proj[3], safeArea.eyeCantDeg[1]);
+					ImGui::Text("HiddenAreaMesh tris (std/inv)  L: %zu/%zu   R: %zu/%zu",
+						eyeL.hiddenTris.size() / 3, eyeL.inverseTris.size() / 3,
+						eyeR.hiddenTris.size() / 3, eyeR.inverseTris.size() / 3);
+					if (safeArea.valid) {
+						const auto& st = safeArea.safeTangents;
+						ImGui::Text("Binocular safe tan: [%.3f, %.3f] x [%.3f, %.3f] (%.1f%% of raw)",
+							st.left, st.right, st.bottom, st.top, safeArea.safeAreaFractionOfRaw * 100.0f);
+						ImGui::Text("Safe screen UV in raw view: [%.2f..%.2f, %.2f..%.2f]",
+							safeArea.rawUvMinX, safeArea.rawUvMaxX, safeArea.rawUvMinY, safeArea.rawUvMaxY);
+					}
+					ImGui::Spacing();
+					ImGui::Separator();
 				}
-				ImGui::Text("Drag active: %s", state.dragState.dragging.load(std::memory_order_relaxed) ? "yes" : "no");
 
 				// VR controller input diagnostics — migrated from Community
 				// Shaders' VR debug page. The helper owns the authoritative input

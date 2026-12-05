@@ -167,9 +167,13 @@ namespace ImGuiVRHelper::VRRecenter
 		const bool haveProj =
 			Util::CachedProjectionRaw(vr::Eye_Left, projL[0], projL[1], projL[2], projL[3]) &&
 			Util::CachedProjectionRaw(vr::Eye_Right, projR[0], projR[1], projR[2], projR[3]);
+		Util::HMDSafeAreaResult safeArea;
+		Util::CachedHMDSafeArea(safeArea);
+		const float panelWidth = s.menuScale;
+		const float panelHeight = s.menuScale * Overlay::Config::kOverlayAspect;
 
-		Overlay::Placement::ComputeWelcomeMenuOffsets(
-			s.hudDepth, s.hudCoverage, haveProj, projL, projR,
+		Overlay::Placement::ComputeSafeWelcomeMenuOffsets(
+			s.hudDepth, s.hudCoverage, panelWidth, panelHeight, safeArea, haveProj, projL, projR,
 			s.hmdOffsetX, s.hmdOffsetY, s.hmdOffsetZ);
 
 		if (s.positioningMethod == Overlay::PositioningMethod::FixedWorld) {

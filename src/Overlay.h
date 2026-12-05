@@ -285,6 +285,11 @@ namespace ImGuiVRHelper::Overlay
 		/// it into the eye buffers. Falls back to in-scene rendering whenever the
 		/// runtime cannot host it; toggling off and on retries.
 		bool useRuntimeOverlay = false;
+
+		/// Fit HUD-mode quads inside the headset's binocular unmasked frustum
+		/// computed from GetProjectionRaw + GetHiddenAreaMesh. Keeps HUD edges
+		/// (like top-left banners/menus) off the lens mask across HMDs.
+		bool hudFitSafeArea = true;
 	};
 
 	// ---- Runtime state --------------------------------------------------
@@ -391,6 +396,8 @@ namespace ImGuiVRHelper::Overlay
 
 		bool lastKnownLeftHandedMode = false;
 		bool overlayVisible = false;  ///< populated by HelperImpl::IsOverlayVisible
+		bool hasCustomHMDOffsets = false;
+		bool checkedHMDSafeAreaStartup = false;
 
 		/// Set by HelperImpl::RequestReposition when the focused client calls it this frame (its
 		/// own on-panel "Move" affordance, held with trigger); consumed (and reset false) by
