@@ -200,6 +200,19 @@ Menu Framework**](https://github.com/alandtse/SKSE-Menu-Framework-3) are working
   temporal reconstruction and stencil compatibility remain unverified. No
   frame-time improvement has been measured.
 
+- **Headset-aware HUD fitting** (`hudFitSafeArea`, on by default). The helper
+  queries `GetProjectionRaw`, `GetEyeToHeadTransform` and `GetHiddenAreaMesh`
+  once at startup and computes the largest axis-aligned rectangle that is
+  visible in _both_ eyes and outside the lens mask. HUD-mode quads are then fit
+  inside that rectangle, so a panel edge that a headset's optics hide (the left
+  edge of a top-row banner on a wide-FOV headset, for example) is pulled into
+  view instead of being clipped. Nothing is hard-coded per headset: IPD, eye
+  canting and mask shape all come from the runtime, and an HMD reporting no mask
+  is handled rather than assumed. Set it to `false` to use the full raw union of
+  both frusta. The computed optics and safe area are logged at startup
+  (`HMD optics cache ready`, `HMD binocular safe area`), and the HUD demo draws
+  the mask triangles and the safe rectangle for inspection.
+
 ## Build
 
 Requires [xmake](https://xmake.io/) and Visual Studio 2022 (C++ desktop workload).

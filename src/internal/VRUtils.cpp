@@ -12,6 +12,9 @@
 
 #include <atomic>
 #include <cmath>
+#include <cstring>
+#include <mutex>
+#include <string>
 
 namespace ImGuiVRHelper::Util
 {
@@ -30,11 +33,101 @@ namespace ImGuiVRHelper::Util
 		struct VRStaticCache
 		{
 			std::atomic<bool> ready{ false };
+			std::mutex initMutex;
 			vr::HmdMatrix34_t eyeToHead[2]{};
-			float proj[2][4]{};                // [eye] = {left, right, bottom, top}
+			float proj[2][4]{};  // [eye] = {left, right, bottom, top}
+			HMDEyeGeometry eyes[2]{};
+			HMDSafeAreaResult safeArea{};
+			std::string modelName;
+			std::string trackingSystem;
 			std::atomic<float> ipd{ 0.064f };  // average human IPD until populated
+			// False when the 64 mm fallback is in use, so diagnostics can label
+			// it an assumption instead of reporting it as the user's IPD.
+			std::atomic<bool> ipdReported{ false };
 		};
 		VRStaticCache g_static;
+
+		std::vector<Point2D> CopyHiddenAreaMesh(
+			vr::IVRSystem* system, vr::EVREye eye, vr::EHiddenAreaMeshType type)
+		{
+			const vr::HiddenAreaMesh_t mesh = system->GetHiddenAreaMesh(eye, type);
+			std::vector<Point2D> out;
+			if (!mesh.pVertexData || mesh.unTriangleCount == 0)
+				return out;
+			// Sanity cap against malformed driver counts before reserving.
+			constexpr uint32_t kMaxTris = 65536;
+			const uint32_t triCount = std::min(mesh.unTriangleCount, kMaxTris);
+			out.resize(static_cast<std::size_t>(triCount) * 3);
+			for (std::size_t i = 0; i < out.size(); ++i) {
+				out[i] = { mesh.pVertexData[i].v[0], mesh.pVertexData[i].v[1] };
+			}
+			return out;
+		}
+
+		std::string ReadHmdStringProp(vr::IVRSystem* system, vr::ETrackedDeviceProperty prop)
+		{
+			char buf[vr::k_unMaxPropertyStringSize]{};
+			vr::ETrackedPropertyError err = vr::TrackedProp_UnknownProperty;
+			const uint32_t len = system->GetStringTrackedDeviceProperty(
+				vr::k_unTrackedDeviceIndex_Hmd, prop, buf, sizeof(buf), &err);
+			if (err != vr::TrackedProp_Success || len == 0)
+				return {};
+			buf[sizeof(buf) - 1] = '\0';
+			return std::string(buf);
+		}
+
+		void LogHmdOpticsDiagnostics(const VRStaticCache& c, float ipdMeters)
+		{
+			constexpr float kRadToDeg = 57.2957795f;
+			const auto fovDeg = [](float t) { return std::atan(t) * kRadToDeg; };
+			const char* eyeNames[2] = { "Left", "Right" };
+
+			logs::info("HMD optics cache ready: model='{}' driver='{}' IPD={:.2f}mm",
+				c.modelName.empty() ? "unknown" : c.modelName,
+				c.trackingSystem.empty() ? "unknown" : c.trackingSystem,
+				ipdMeters * 1000.0f);
+
+			for (int e = 0; e < 2; ++e) {
+				const auto& g = c.eyes[e];
+				float minU = 1.0f, maxU = 0.0f, minV = 1.0f, maxV = 0.0f;
+				for (const auto& pt : g.hiddenTris) {
+					minU = std::min(minU, pt.x);
+					maxU = std::max(maxU, pt.x);
+					minV = std::min(minV, pt.y);
+					maxV = std::max(maxV, pt.y);
+				}
+				const std::size_t stdTris = g.hiddenTris.size() / 3;
+				const std::size_t invTris = g.inverseTris.size() / 3;
+				logs::info(
+					"HMD eye[{}]: proj=({:.4f}, {:.4f}, {:.4f}, {:.4f}) fovDeg=({:.1f}, {:.1f}, {:.1f}, {:.1f}) "
+					"offset=({:.4f}, {:.4f}, {:.4f}) cant={:.2f}deg maskTris(std={}, inv={}) maskUV=[{:.3f}..{:.3f}, {:.3f}..{:.3f}]",
+					eyeNames[e],
+					g.proj[0], g.proj[1], g.proj[2], g.proj[3],
+					fovDeg(g.proj[0]), fovDeg(g.proj[1]), fovDeg(g.proj[2]), fovDeg(g.proj[3]),
+					g.eyeToHead[0][3], g.eyeToHead[1][3], g.eyeToHead[2][3],
+					c.safeArea.eyeCantDeg[e],
+					stdTris, invTris,
+					stdTris > 0 ? minU : 0.0f, stdTris > 0 ? maxU : 0.0f,
+					stdTris > 0 ? minV : 0.0f, stdTris > 0 ? maxV : 0.0f);
+			}
+
+			if (c.safeArea.valid) {
+				const auto& s = c.safeArea.safeTangents;
+				const auto& r = c.safeArea.rawUnionTangents;
+				logs::info(
+					"HMD binocular safe area (mask={}): safeTan=({:.4f}, {:.4f}, {:.4f}, {:.4f}) "
+					"rawUnionTan=({:.4f}, {:.4f}, {:.4f}, {:.4f}) areaFraction={:.1f}% "
+					"rawScreenUV=[{:.3f}..{:.3f}, {:.3f}..{:.3f}]",
+					c.safeArea.usedHiddenAreaMesh ? "active" : "empty",
+					s.left, s.right, s.bottom, s.top,
+					r.left, r.right, r.bottom, r.top,
+					c.safeArea.safeAreaFractionOfRaw * 100.0f,
+					c.safeArea.rawUvMinX, c.safeArea.rawUvMaxX,
+					c.safeArea.rawUvMinY, c.safeArea.rawUvMaxY);
+			} else {
+				logs::warn("HMD binocular safe area computation produced no overlap; falling back to raw frustum");
+			}
+		}
 
 		// Left / right controller device indices, refreshed at a low rate so
 		// controller (dis)connect and hand-swap are picked up without per-frame
@@ -45,20 +138,27 @@ namespace ImGuiVRHelper::Util
 		constexpr int kIndexRefreshInterval = 90;  // ~ every 90 lookups
 
 		// IPD from the HMD: direct property, then eye-to-head separation, then
-		// the average human IPD (64mm).
-		float ComputeIPD(vr::IVRSystem* system)
+		// the average human IPD (64mm). `reported` distinguishes the first two
+		// (a real measurement) from the fallback, because a diagnostics report
+		// that prints 64.00 mm as fact is worse than printing "assumed".
+		float ComputeIPD(vr::IVRSystem* system, bool& reported)
 		{
+			reported = false;
 			vr::ETrackedPropertyError error = vr::TrackedProp_UnknownProperty;
 			float ipd = system->GetFloatTrackedDeviceProperty(
 				vr::k_unTrackedDeviceIndex_Hmd, vr::Prop_UserIpdMeters_Float, &error);
-			if (error == vr::TrackedProp_Success && ipd > 0.0f && ipd < 0.1f)
+			if (error == vr::TrackedProp_Success && ipd > 0.0f && ipd < 0.1f) {
+				reported = true;
 				return ipd;
+			}
 
 			vr::HmdMatrix34_t leftEye = system->GetEyeToHeadTransform(vr::Eye_Left);
 			vr::HmdMatrix34_t rightEye = system->GetEyeToHeadTransform(vr::Eye_Right);
 			float eyeSeparation = std::abs(leftEye.m[0][3] - rightEye.m[0][3]);
-			if (eyeSeparation > 0.0f && eyeSeparation < 0.1f)
+			if (eyeSeparation > 0.0f && eyeSeparation < 0.1f) {
+				reported = true;
 				return eyeSeparation;
+			}
 
 			return 0.064f;
 		}
@@ -69,6 +169,9 @@ namespace ImGuiVRHelper::Util
 		{
 			if (g_static.ready.load(std::memory_order_acquire))
 				return true;
+			std::scoped_lock lock(g_static.initMutex);
+			if (g_static.ready.load(std::memory_order_relaxed))
+				return true;
 			auto* openvr = RE::BSOpenVR::GetSingleton();
 			if (!openvr || !openvr->vrSystem)
 				return false;
@@ -78,8 +181,22 @@ namespace ImGuiVRHelper::Util
 				g_static.eyeToHead[e] = system->GetEyeToHeadTransform(eye);
 				system->GetProjectionRaw(eye, &g_static.proj[e][0], &g_static.proj[e][1],
 					&g_static.proj[e][2], &g_static.proj[e][3]);
+				g_static.eyes[e].proj[0] = g_static.proj[e][0];
+				g_static.eyes[e].proj[1] = g_static.proj[e][1];
+				g_static.eyes[e].proj[2] = g_static.proj[e][2];
+				g_static.eyes[e].proj[3] = g_static.proj[e][3];
+				std::memcpy(g_static.eyes[e].eyeToHead, g_static.eyeToHead[e].m, sizeof(g_static.eyeToHead[e].m));
+				g_static.eyes[e].hiddenTris = CopyHiddenAreaMesh(system, eye, vr::k_eHiddenAreaMesh_Standard);
+				g_static.eyes[e].inverseTris = CopyHiddenAreaMesh(system, eye, vr::k_eHiddenAreaMesh_Inverse);
 			}
-			g_static.ipd.store(ComputeIPD(system), std::memory_order_relaxed);
+			bool ipdReported = false;
+			const float ipd = ComputeIPD(system, ipdReported);
+			g_static.ipd.store(ipd, std::memory_order_relaxed);
+			g_static.ipdReported.store(ipdReported, std::memory_order_relaxed);
+			g_static.modelName = ReadHmdStringProp(system, vr::Prop_ModelNumber_String);
+			g_static.trackingSystem = ReadHmdStringProp(system, vr::Prop_TrackingSystemName_String);
+			g_static.safeArea = ComputeSafeArea(g_static.eyes[0], g_static.eyes[1], 1.0f, 128);
+			LogHmdOpticsDiagnostics(g_static, ipd);
 			g_static.ready.store(true, std::memory_order_release);
 			return true;
 		}
@@ -190,6 +307,41 @@ namespace ImGuiVRHelper::Util
 		right = g_static.proj[e][1];
 		bottom = g_static.proj[e][2];
 		top = g_static.proj[e][3];
+		return true;
+	}
+
+	bool CachedIPD(float& outMetres, bool& outReported)
+	{
+		if (!EnsureStaticCache())
+			return false;
+		outMetres = g_static.ipd.load(std::memory_order_relaxed);
+		outReported = g_static.ipdReported.load(std::memory_order_relaxed);
+		return true;
+	}
+
+	bool CachedHMDSafeArea(HMDSafeAreaResult& out)
+	{
+		if (!EnsureStaticCache())
+			return false;
+		out = g_static.safeArea;
+		return true;
+	}
+
+	bool CachedHMDEyeGeometry(vr::EVREye eye, HMDEyeGeometry& out)
+	{
+		if (!EnsureStaticCache())
+			return false;
+		const int e = (eye == vr::Eye_Right) ? 1 : 0;
+		out = g_static.eyes[e];
+		return true;
+	}
+
+	bool CachedHMDIdentifiers(std::string& outModel, std::string& outDriver)
+	{
+		if (!EnsureStaticCache())
+			return false;
+		outModel = g_static.modelName;
+		outDriver = g_static.trackingSystem;
 		return true;
 	}
 

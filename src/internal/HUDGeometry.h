@@ -6,17 +6,20 @@
 
 #pragma once
 
+#include "internal/HMDSafeArea.h"
+
 #include <algorithm>
 #include <cmath>
 
 namespace ImGuiVRHelper::InSceneOverlay
 {
-	/// Size + vertical centre of the HUD panel in head space (metres).
+	/// Size + head-space centre of the HUD panel (metres).
 	struct HUDQuad
 	{
 		float width = 0.0f;
 		float height = 0.0f;
 		float centerY = 0.0f;
+		float centerX = 0.0f;
 	};
 
 	/// Which end of [0,1] the near plane sits at in the scene depth buffer.
@@ -120,5 +123,30 @@ namespace ImGuiVRHelper::InSceneOverlay
 		// vertical frustum centre is usually ~0.
 		quad.centerY = 0.5f * (tanTop - tanBottom) * hudDepth;
 		return quad;
+	}
+
+	/// Size and place a HUD panel inside a precomputed head-space rectangle (e.g.
+	/// binocular unmasked safe tangents from `ComputeSafeArea`).
+	inline HUDQuad ComputeSafeHUDQuad(const Util::HMDRectTangents& safeTangents,
+		float hudDepth, float coverage)
+	{
+		HUDQuad quad;
+		if (!safeTangents.IsValid() || !std::isfinite(hudDepth) || !std::isfinite(coverage))
+			return quad;
+		quad.width = safeTangents.Width() * hudDepth * coverage;
+		quad.height = safeTangents.Height() * hudDepth * coverage;
+		quad.centerX = safeTangents.CenterX() * hudDepth;
+		quad.centerY = safeTangents.CenterY() * hudDepth;
+		return quad;
+	}
+
+	/// Resolve the HUD quad from `safeArea` when enabled and valid, falling back
+	/// to the raw projection extents otherwise.
+	inline HUDQuad ComputeEffectiveHUDQuad(bool fitSafeArea, const Util::HMDSafeAreaResult& safeArea,
+		const float projLeft[4], const float projRight[4], float hudDepth, float coverage)
+	{
+		if (fitSafeArea && safeArea.valid && safeArea.safeTangents.IsValid())
+			return ComputeSafeHUDQuad(safeArea.safeTangents, hudDepth, coverage);
+		return ComputeHUDQuad(projLeft, projRight, hudDepth, coverage);
 	}
 }
