@@ -90,8 +90,9 @@ namespace ImGuiVRHelper::Overlay
 			s.toastTopFraction = tomlGet<float>(t, "toastTopFraction", s.toastTopFraction);
 			s.useRuntimeOverlay = tomlGet<bool>(t, "useRuntimeOverlay", s.useRuntimeOverlay);
 			s.hudFitSafeArea = tomlGet<bool>(t, "hudFitSafeArea", s.hudFitSafeArea);
-			State::GetSingleton().hasCustomHMDOffsets =
-				t.contains("hmdOffsetX") || t.contains("hmdOffsetY") || t.contains("hmdOffsetZ");
+			State::GetSingleton().hasCustomHMDOffsets = Placement::OffsetsDifferFromDefaults(
+				s.hmdOffsetX, s.hmdOffsetY, s.hmdOffsetZ,
+				Config::kDefaultHMDOffsetX, Config::kDefaultHMDOffsetY, Config::kDefaultHMDOffsetZ);
 			// Guard against a hand-edited TOML allocating an enormous panel (each is
 			// baseW*baseH*supersample^2*4 bytes) and OOMing the GPU at startup.
 			s.baseWidth = std::clamp(s.baseWidth, 640, 7680);
@@ -274,7 +275,10 @@ namespace ImGuiVRHelper::Overlay
 				s.hmdOffsetX = j.value("hmdOffsetX", s.hmdOffsetX);
 				s.hmdOffsetY = j.value("hmdOffsetY", s.hmdOffsetY);
 				s.hmdOffsetZ = j.value("hmdOffsetZ", s.hmdOffsetZ);
-				if (j.contains("hmdOffsetX") || j.contains("hmdOffsetY") || j.contains("hmdOffsetZ"))
+				// Same rule as the TOML path: compare values, not key presence.
+				if (Placement::OffsetsDifferFromDefaults(s.hmdOffsetX, s.hmdOffsetY, s.hmdOffsetZ,
+						Config::kDefaultHMDOffsetX, Config::kDefaultHMDOffsetY,
+						Config::kDefaultHMDOffsetZ))
 					State::GetSingleton().hasCustomHMDOffsets = true;
 				s.controllerOffsetX = j.value("controllerOffsetX", s.controllerOffsetX);
 				s.controllerOffsetY = j.value("controllerOffsetY", s.controllerOffsetY);

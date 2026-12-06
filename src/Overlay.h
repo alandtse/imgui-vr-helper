@@ -82,10 +82,11 @@ namespace ImGuiVRHelper::Overlay
 		inline constexpr float kMinHUDCoverage = Placement::kMinHUDCoverage;
 		inline constexpr float kMaxHUDCoverage = Placement::kMaxHUDCoverage;
 
-		// HMD-relative defaults (meters).
-		inline constexpr float kDefaultHMDOffsetX = 0.195f;
-		inline constexpr float kDefaultHMDOffsetY = -0.375f;
-		inline constexpr float kDefaultHMDOffsetZ = -1.355f;
+		// HMD-relative defaults (meters). Defined in the pure placement module so
+		// the untouched-offset rule and its unit tests use the same numbers.
+		inline constexpr float kDefaultHMDOffsetX = Placement::kDefaultHMDOffsetX;
+		inline constexpr float kDefaultHMDOffsetY = Placement::kDefaultHMDOffsetY;
+		inline constexpr float kDefaultHMDOffsetZ = Placement::kDefaultHMDOffsetZ;
 
 		// Controller-relative defaults (meters).
 		inline constexpr float kDefaultControllerOffsetX = 0.295f;

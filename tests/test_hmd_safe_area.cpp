@@ -229,3 +229,46 @@ TEST_CASE("ComputeSafeHUDQuad and ComputeSafePanelOffsets place panels inside sa
 	REQUIRE(panelVis.valid);
 	REQUIRE(panelVis.allCornersVisible);
 }
+
+// The startup relocation into the safe area only runs when the user has NOT
+// moved the panel. That decision used to test whether hmdOffsetX/Y/Z were
+// present in the TOML, which is always true because SaveSettings writes them --
+// so the relocation never ran for any existing user. These pin the value-based
+// rule that replaced it.
+TEST_CASE("placement: offsets equal to the defaults count as untouched")
+{
+	using namespace ImGuiVRHelper::Overlay;
+	const float dx = Placement::kDefaultHMDOffsetX;
+	const float dy = Placement::kDefaultHMDOffsetY;
+	const float dz = Placement::kDefaultHMDOffsetZ;
+
+	REQUIRE_FALSE(Placement::OffsetsDifferFromDefaults(dx, dy, dz, dx, dy, dz));
+
+	// A text TOML round-trip must not be mistaken for a user edit.
+	const float nudged = dx + 1e-6f;
+	REQUIRE_FALSE(Placement::OffsetsDifferFromDefaults(nudged, dy, dz, dx, dy, dz));
+}
+
+TEST_CASE("placement: any deliberate move counts as customised")
+{
+	using namespace ImGuiVRHelper::Overlay;
+	const float dx = Placement::kDefaultHMDOffsetX;
+	const float dy = Placement::kDefaultHMDOffsetY;
+	const float dz = Placement::kDefaultHMDOffsetZ;
+
+	REQUIRE(Placement::OffsetsDifferFromDefaults(dx + 0.001f, dy, dz, dx, dy, dz));
+	REQUIRE(Placement::OffsetsDifferFromDefaults(dx, dy - 0.001f, dz, dx, dy, dz));
+	REQUIRE(Placement::OffsetsDifferFromDefaults(dx, dy, dz + 0.001f, dx, dy, dz));
+}
+
+TEST_CASE("placement: non-finite saved offsets are never treated as intentional")
+{
+	using namespace ImGuiVRHelper::Overlay;
+	const float dx = Placement::kDefaultHMDOffsetX;
+	const float dy = Placement::kDefaultHMDOffsetY;
+	const float dz = Placement::kDefaultHMDOffsetZ;
+
+	// A corrupt value must not pin the panel where ClampHMDOffsets would fight it.
+	REQUIRE(Placement::OffsetsDifferFromDefaults(std::nanf(""), dy, dz, dx, dy, dz));
+	REQUIRE(Placement::OffsetsDifferFromDefaults(dx, INFINITY, dz, dx, dy, dz));
+}
