@@ -22,6 +22,7 @@
 
 #include "Hooks.h"
 
+#include "Diagnostics.h"
 #include "Globals.h"
 #include "HelperImpl.h"
 #include "InSceneOcclusion.h"
@@ -33,6 +34,7 @@
 #include "VRKeyboard.h"
 #include "VRRecenter.h"
 #include "internal/Detour.h"
+#include "internal/DiagnosticsKey.h"
 
 #include <RE/B/BSOpenVR.h>
 #include <RE/B/BSOpenVRControllerDevice.h>
@@ -96,6 +98,17 @@ namespace ImGuiVRHelper::Hooks
 			}
 
 			MonitorCSHandoff();
+
+			// Diagnostics bundle, serviced HERE and not in DispatchFrame: the
+			// whole reason a user needs this report is often that nothing is
+			// drawn, and a latched render path skips DispatchFrame entirely. The
+			// write only reads mutex-guarded state and the focused panel's
+			// texture descriptor, so it is safe on this thread regardless.
+			try {
+				Diagnostics::ServiceRequest();
+			} catch (const std::exception& e) {
+				logs::error("Hooks: diagnostics bundle failed: {}", e.what());
+			}
 
 			if (!InSceneOverlay::IsRenderPathDisabled()) {
 				// Latch the render path off (rather than crash) if a per-frame
@@ -319,11 +332,81 @@ namespace ImGuiVRHelper::Hooks
 		// Future: make this user-configurable via the TOML config.
 		constexpr std::uint32_t kKeyboardToggleDIK = 0x3E;  // DIK_F4
 
+		// Previous held state of the diagnostics hotkey. Input thread only (the
+		// thunk below runs there), so a plain bool needs no synchronization.
+		bool g_diagHotkeyWasDown = false;
+
+		// Chord for the diagnostics bundle: Shift+F8 by default, from
+		// internal/DiagnosticsKey.h. Both halves are resolved from settings on every
+		// poll: a TOML edit must not require a restart to take effect, and this runs
+		// once per input tick, which is negligible.
+		void PollDiagnosticHotkey()
+		{
+			const auto& settings = Overlay::State::GetSingleton().settings;
+			const auto vk = static_cast<int>(settings.diagnosticBundleVK);
+			if (vk == 0)
+				return;  // disabled by the user
+			const auto modifierVK = static_cast<int>(settings.diagnosticBundleModifierVK);
+
+			// Track the HELD bit and derive the edge ourselves. GetAsyncKeyState's
+			// low bit ("pressed since the last call") is process-global, not
+			// per-caller, so any other plugin polling the same key would consume it
+			// and this hotkey would silently miss presses — exactly the kind of
+			// failure that makes a diagnostic feature look broken. Holding a key
+			// must still produce one request, hence the remembered previous state.
+			const bool down = (GetAsyncKeyState(vk) & 0x8000) != 0;
+			const bool wasDown = g_diagHotkeyWasDown;
+			g_diagHotkeyWasDown = down;
+			if (!down || wasDown)
+				return;
+
+			// The modifier is checked at press time, not tracked, so the chord works
+			// whichever order the user presses the two keys in. Same approach as the
+			// existing Shift+F4 toggle above.
+			//
+			// An unmodified press does NOTHING: no request, no log, no state change.
+			// The bare key belongs to the game and to other mods, so reacting to it
+			// in any way -- even a log line -- would be this plugin answering a
+			// keypress that is not ours. A user who presses the bare key sees silence,
+			// which is the correct outcome; the chord is documented in the settings UI
+			// and the README, so it does not need to announce itself in the log.
+			if (modifierVK != 0 && (GetAsyncKeyState(modifierVK) & 0x8000) == 0)
+				return;
+
+			// Deliberately does NOT consult ImGui::GetIO().WantTextInput to stay out
+			// of text boxes: GImGui is a plain global owned by the render thread, so
+			// reading it from this input thread would race for no benefit. The chord
+			// requires a modifier, so a stray report while typing is unlikely, and a
+			// stray report is a harmless extra file -- the cheap check is the correct
+			// trade.
+			Diagnostics::RequestBundle();
+			// Log the chord by name too: matching a log line to a physical keypress
+			// should not require decoding a virtual-key code.
+			{
+				const auto keyName = DiagnosticsKey::Name(vk);
+				logs::info("Diagnostics: bundle requested ({}+{} / VK 0x{:02X})",
+					Diagnostics::ModifierName(modifierVK),
+					keyName.empty() ? "unnamed key" : std::string(keyName).c_str(),
+					static_cast<unsigned>(vk));
+			}
+		}
+
 		struct PollInputDevices_t
 		{
 			static void thunk(RE::BSTEventSource<RE::InputEvent*>* a_dispatcher,
 				RE::InputEvent* const* a_events)
 			{
+				// Diagnostics bundle trigger. Deliberately BEFORE the render-path
+				// early-out below: the whole point of the report is to explain a
+				// session where nothing is drawn, and a latched render path is one
+				// of the two ways that happens. Polled every tick rather than
+				// edge-tracked because the game only delivers keyboard BUTTON
+				// events here, so a key we did not see pressed last tick may still
+				// be held — the request latch in Diagnostics makes repeats free.
+				// Configurable so a mod that claims this key can move it, but it must keep
+				// working with no menu, no HUD and no overlay host.
+				PollDiagnosticHotkey();
+
 				// If the overlay render path is disabled (e.g. Community Shaders
 				// hosts the in-scene overlay, or a VR fault latched us off),
 				// don't feed or swallow input — just chain through so nothing

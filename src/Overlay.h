@@ -18,6 +18,7 @@
 #include <openvr.h>
 
 #include "ImGuiVRHelperInput.h"  // InputDeviceType
+#include "internal/DiagnosticsKey.h"
 #include "internal/OverlayPlacement.h"
 
 namespace ImGuiVRHelper::Overlay
@@ -290,6 +291,31 @@ namespace ImGuiVRHelper::Overlay
 		/// computed from GetProjectionRaw + GetHiddenAreaMesh. Keeps HUD edges
 		/// (like top-left banners/menus) off the lens mask across HMDs.
 		bool hudFitSafeArea = true;
+
+		/// Virtual-key code that writes the remote-diagnostics bundle (default
+		/// F8). Must work when nothing is rendered at all, so it is polled from the
+		/// input hook rather than from any UI (see PollDiagnosticHotkey in
+		/// Hooks.cpp). 0 disables the hotkey.
+		///
+		/// Chosen by auditing three sources, in increasing order of how easy they
+		/// are to miss: mod config files, ENB/ReShade Key*=N values, and plugin DLL
+		/// strings. Two earlier picks were wrong and are recorded here so the
+		/// reasoning is not repeated: F10 looked free but is Open Shaders'
+		/// Menu.OverlayToggleKey (VK 121) in this install, and F7 looked free but
+		/// the game's own control map carries it plus F4/F5/F6/F12 with real debug
+		/// overlay actions. F8 survives all three: no config value, no Key*=N, no
+		/// DLL string, and the control map lists it only as a bare event with no
+		/// action bound.
+		///
+		/// Still avoid: F1 (SKSE Menu Framework), F10 (Open Shaders), F4/F5/F6/F12
+		/// (game debug overlay actions). The audit table and the reason each key is
+		/// excluded live in src/internal/DiagnosticsKey.h; the test suite fails if
+		/// this default ever collides with an entry there.
+		int diagnosticBundleVK = DiagnosticsKey::kDefaultBundleVK;
+		/// Modifier held with diagnosticBundleVK (default VK_SHIFT), matching the
+		/// helper's existing Shift+F4 menu toggle. 0 requires the bare key; set it
+		/// to VK_CONTROL (0x11) or VK_MENU (0x12) to move the chord.
+		int diagnosticBundleModifierVK = DiagnosticsKey::kDefaultBundleModifierVK;
 	};
 
 	// ---- Runtime state --------------------------------------------------

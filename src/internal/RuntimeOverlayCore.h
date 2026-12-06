@@ -469,6 +469,29 @@ namespace ImGuiVRHelper::RuntimeOverlay::Core
 		return TickAccess::Authorized;
 	}
 
+	/// Stable display name for the detection verdict. Used by the diagnostics
+	/// report and the settings UI rather than switch-statements duplicated at
+	/// each call site, so a new backend cannot be silently reported as
+	/// "unknown" by a stale switch.
+	inline const char* BackendName(Backend b) noexcept
+	{
+		switch (b) {
+		case Backend::SteamVR:
+			return "SteamVR";
+		case Backend::OpenComposite:
+			return "OpenComposite";
+		case Backend::Proxy:
+			return "Proxy";
+		case Backend::Headless:
+			return "Headless";
+		case Backend::Unsupported:
+			return "Unsupported";
+		case Backend::Unknown:
+		default:
+			return "Unknown";
+		}
+	}
+
 	inline bool HostingObservable(bool hosting, bool stalled, bool presentMigrated,
 		bool foreignSubmit) noexcept
 	{

@@ -479,6 +479,18 @@ namespace ImGuiVRHelper
 		return it->second.texture;
 	}
 
+	winrt::com_ptr<ID3D11Texture2D> HelperImpl::PeekClientPanelTexture(uint32_t client_id)
+	{
+		std::scoped_lock lk{ m_mutex };
+		auto it = m_clients.find(client_id);
+		if (it == m_clients.end())
+			return nullptr;
+		// Deliberately NOT EnsureClientTextureLocked: this is a report on the
+		// current state, and allocating a texture here would both mutate that
+		// state and require the immediate context on whatever thread asked.
+		return it->second.texture;
+	}
+
 	winrt::com_ptr<ID3D11Texture2D> HelperImpl::GetActiveRebindTexture()
 	{
 		if (m_rebind_client_id == 0 || !ComboRecording::IsActive())

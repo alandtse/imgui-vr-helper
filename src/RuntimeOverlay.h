@@ -24,4 +24,11 @@ namespace ImGuiVRHelper::RuntimeOverlay
 
 	/// One-line reason for the current hosting state, for the settings UI.
 	const char* StatusText();
+
+	/// Name of the backend the detection settled on ("SteamVR", "OpenComposite",
+	/// "Proxy", "Headless", "Unsupported", "Unknown"), plus whether a verdict
+	/// has been reached at all. Diagnostics only: safe on any thread, no runtime
+	/// calls, and "not yet detected" is distinct from "detected as unknown".
+	const char* BackendName();
+	bool BackendDetected();
 }

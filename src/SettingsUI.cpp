@@ -6,6 +6,7 @@
 #include "SettingsUI.h"
 
 #include "ComboRecording.h"
+#include "Diagnostics.h"
 #include "Globals.h"
 #include "HelperImpl.h"
 #include "HudContext.h"
@@ -19,6 +20,7 @@
 #include "RuntimeOverlay.h"
 #include "Theme.h"
 #include "WandPointing.h"
+#include "internal/DiagnosticsKey.h"
 #include "internal/OverlayPlacement.h"
 #include "internal/VRUtils.h"
 
@@ -815,6 +817,57 @@ namespace ImGuiVRHelper::SettingsUI
 					ImGui::Spacing();
 					ImGui::Separator();
 				}
+
+				// Remote-diagnostics bundle. Buttons are useless when nothing
+				// renders, which is why the same request also has a bare keybind
+				// (default Shift+F8) polled ahead of the
+				// render-path early-out in Hooks.cpp. This button exists for the
+				// case where you CAN see the menu and simply want the report.
+				ImGui::TextDisabled("Diagnostics bundle");
+				ImGui::TextWrapped(
+					"One text file with headset optics, safe area, backend/hosting "
+					"state, placement and panel details. Send it with a bug report.");
+				if (ImGui::Button("Write diagnostics report now")) {
+					Diagnostics::RequestBundle();
+				}
+				ImGui::SameLine();
+				{
+					// Name the key, not the code: "VK 0x76" tells the user nothing
+					// about which key to press. Unknown codes still print in hex so a
+					// hand-edited TOML value remains identifiable.
+					const auto keyName = DiagnosticsKey::Name(state.settings.diagnosticBundleVK);
+					if (DiagnosticsKey::IsDisabled(state.settings.diagnosticBundleVK))
+						ImGui::TextDisabled("(hotkey disabled in settings)");
+					else if (!keyName.empty()) {
+						// Show the whole chord. Printing only the key would tell a user
+						// to press F8 when the helper needs Shift+F8, and the resulting
+						// "it does nothing" is indistinguishable from a real bug.
+						const auto* modName =
+							Diagnostics::ModifierName(state.settings.diagnosticBundleModifierVK);
+						if (state.settings.diagnosticBundleModifierVK == 0)
+							ImGui::TextDisabled("(or press %s in game)", std::string(keyName).c_str());
+						else
+							ImGui::TextDisabled("(or press %s+%s in game)", modName,
+								std::string(keyName).c_str());
+					} else
+						ImGui::TextDisabled("(or press VK 0x%02X in game)",
+							static_cast<unsigned>(state.settings.diagnosticBundleVK));
+				}
+				ImGui::TextDisabled("Saved to Documents\\ImGuiVRHelper; path is also logged.");
+
+				ImGui::Spacing();
+				ImGui::Separator();
+
+				ImGui::Text("Overlay visible: %s", state.overlayVisible ? "yes" : "no");
+				ImGui::Text("Left-handed: %s", state.lastKnownLeftHandedMode ? "yes" : "no");
+				ImGui::Text("Wand intersecting: %s",
+					state.wandState.isIntersecting ? "yes" : "no");
+				if (state.wandState.isIntersecting) {
+					ImGui::Text("  UV: (%.3f, %.3f)",
+						state.wandState.uvCoordinatesX.load(std::memory_order_relaxed),
+						state.wandState.uvCoordinatesY.load(std::memory_order_relaxed));
+				}
+				ImGui::Text("Drag active: %s", state.dragState.dragging.load(std::memory_order_relaxed) ? "yes" : "no");
 
 				// VR controller input diagnostics — migrated from Community
 				// Shaders' VR debug page. The helper owns the authoritative input
