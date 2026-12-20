@@ -485,9 +485,7 @@ namespace ImGuiVRHelper
 		auto it = m_clients.find(client_id);
 		if (it == m_clients.end())
 			return nullptr;
-		// Deliberately NOT EnsureClientTextureLocked: this is a report on the
-		// current state, and allocating a texture here would both mutate that
-		// state and require the immediate context on whatever thread asked.
+		// Not EnsureClientTextureLocked: allocating would mutate the state being reported.
 		return it->second.texture;
 	}
 

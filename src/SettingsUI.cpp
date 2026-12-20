@@ -818,11 +818,6 @@ namespace ImGuiVRHelper::SettingsUI
 					ImGui::Separator();
 				}
 
-				// Remote-diagnostics bundle. Buttons are useless when nothing
-				// renders, which is why the same request also has a bare keybind
-				// (default Shift+F8) polled ahead of the
-				// render-path early-out in Hooks.cpp. This button exists for the
-				// case where you CAN see the menu and simply want the report.
 				ImGui::TextDisabled("Diagnostics bundle");
 				ImGui::TextWrapped(
 					"One text file with headset optics, safe area, backend/hosting "
@@ -832,16 +827,10 @@ namespace ImGuiVRHelper::SettingsUI
 				}
 				ImGui::SameLine();
 				{
-					// Name the key, not the code: "VK 0x76" tells the user nothing
-					// about which key to press. Unknown codes still print in hex so a
-					// hand-edited TOML value remains identifiable.
 					const auto keyName = DiagnosticsKey::Name(state.settings.diagnosticBundleVK);
 					if (DiagnosticsKey::IsDisabled(state.settings.diagnosticBundleVK))
 						ImGui::TextDisabled("(hotkey disabled in settings)");
 					else if (!keyName.empty()) {
-						// Show the whole chord. Printing only the key would tell a user
-						// to press F8 when the helper needs Shift+F8, and the resulting
-						// "it does nothing" is indistinguishable from a real bug.
 						const auto* modName =
 							Diagnostics::ModifierName(state.settings.diagnosticBundleModifierVK);
 						if (state.settings.diagnosticBundleModifierVK == 0)

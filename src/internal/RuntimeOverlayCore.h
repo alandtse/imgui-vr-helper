@@ -469,10 +469,6 @@ namespace ImGuiVRHelper::RuntimeOverlay::Core
 		return TickAccess::Authorized;
 	}
 
-	/// Stable display name for the detection verdict. Used by the diagnostics
-	/// report and the settings UI rather than switch-statements duplicated at
-	/// each call site, so a new backend cannot be silently reported as
-	/// "unknown" by a stale switch.
 	inline const char* BackendName(Backend b) noexcept
 	{
 		switch (b) {

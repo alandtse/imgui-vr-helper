@@ -883,10 +883,6 @@ float4 main(PS_INPUT input) : SV_TARGET
 
 		std::atomic<bool> g_renderDisabled{ false };
 
-		// Why the latch tripped. Kept separately from the atomic flag because the
-		// diagnostics report has to explain a blank overlay after the fact; the
-		// flag alone says "off" without saying whether the user is fighting a
-		// foreign overlay host, a RenderDoc capture, or a vrclient fault.
 		std::mutex g_renderDisabledReasonMutex;
 		std::string g_renderDisabledReason;
 
@@ -1112,21 +1108,14 @@ float4 main(PS_INPUT input) : SV_TARGET
 
 	void DisableRenderPath(const char* reason)
 	{
-		// Latch once; the first caller wins and logs the reason. The reason is
-		// recorded even when the flag was already set (e.g. the RenderDoc branch
-		// in Install), so the diagnostics report can always name a cause.
+		// Latch once; the first caller wins and logs the reason.
 		bool expected = false;
 		if (g_renderDisabled.compare_exchange_strong(expected, true,
 				std::memory_order_relaxed)) {
 			RecordDisabledReason(reason);
 			logs::error("InSceneOverlay: render path disabled for this session ({})",
 				reason ? reason : "unspecified");
-			// Auto-capture the diagnostics bundle: this is the one moment the
-			// helper KNOWS it can no longer draw, the user has not been asked to
-			// do anything, and it may be the only chance to record why -- after
-			// the latch nothing is rendered, so a settings button is unreachable
-			// and the user may not know the hotkey exists. Queued rather than written
-			// here because this runs on whichever thread tripped the latch.
+			// Queue a report now: after the latch nothing renders, so the settings button is unreachable.
 			Diagnostics::RequestBundle();
 		}
 	}

@@ -90,22 +90,14 @@ namespace ImGuiVRHelper::Overlay
 			s.toastTopFraction = tomlGet<float>(t, "toastTopFraction", s.toastTopFraction);
 			s.useRuntimeOverlay = tomlGet<bool>(t, "useRuntimeOverlay", s.useRuntimeOverlay);
 			s.hudFitSafeArea = tomlGet<bool>(t, "hudFitSafeArea", s.hudFitSafeArea);
-			// Clamped to the valid VK range: a hand-edited 0x999 would otherwise
-			// reach GetAsyncKeyState as an out-of-range index every input tick.
-			// 0 stays 0 (the documented "disabled" value).
+			// int64_t is required: tomlGet<int> silently returns the default.
 			{
-				// toml++ stores integers as int64_t, so ask for that and narrow only
-				// after the range check — asking for int directly would silently fall
-				// back to the default for every configured value.
 				const int64_t vk = tomlGet<int64_t>(t, "diagnosticBundleVK",
 					static_cast<int64_t>(s.diagnosticBundleVK));
 				if (vk == 0 || (vk >= 0x08 && vk <= 0xFE))
 					s.diagnosticBundleVK = static_cast<int>(vk);
 			}
 			{
-				// Only the three modifiers the poll can actually check are accepted.
-				// A hand-edited 0x41 would otherwise make the hotkey unreachable with
-				// no explanation, so fall back to the default instead.
 				const int64_t mod = tomlGet<int64_t>(t, "diagnosticBundleModifierVK",
 					static_cast<int64_t>(s.diagnosticBundleModifierVK));
 				if (mod >= 0 && mod <= 0xFF && DiagnosticsKey::IsSupportedModifier(static_cast<int>(mod)))
