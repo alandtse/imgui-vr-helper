@@ -20,8 +20,6 @@ TEST_CASE("split-hands preset spans two controllers", "[menuchords]")
 {
 	const Chord c = PresetChord(Preset::SplitHands);
 	REQUIRE(c.size() == 2);
-	// A/X on the secondary hand, B/Y on the primary: never the same device, so a
-	// dpad that maps both to one controller's opposite ends cannot block it.
 	REQUIRE(c[0] == API::InputCombo::Secondary(kKeyAX));
 	REQUIRE(c[1] == API::InputCombo::Primary(kKeyBY));
 	REQUIRE_FALSE(SameChord(c, PresetChord(Preset::SameHand)));
@@ -90,4 +88,12 @@ TEST_CASE("packed round trip, with invalid and duplicate keys dropped", "[menuch
 	packed.push_back(0);               // device 0, key 0: invalid
 	packed.push_back(packed.front());  // duplicate
 	REQUIRE(FromPacked(packed) == split);
+}
+
+TEST_CASE("chords drop devices the combo matcher cannot read", "[menuchords]")
+{
+	const Chord mixed{ API::InputCombo(API::InputDeviceType::Keyboard, 65), API::InputCombo::Secondary(7) };
+	REQUIRE(Sanitize(mixed) == Chord{ API::InputCombo::Secondary(7) });
+	ChordList list;
+	REQUIRE_FALSE(AddChord(list, { API::InputCombo(API::InputDeviceType::Mouse, 1) }));
 }

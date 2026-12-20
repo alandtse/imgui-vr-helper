@@ -44,7 +44,6 @@ namespace
 	// settings so a rebind survives a restart.
 	void PersistOpenMenuKeys(const ImGuiVRHelperPluginAPI::InputCombo*, std::size_t, void*)
 	{
-		// One of several open chords was rebound in place; rebuild the whole list.
 		ImGuiVRHelper::HelperImpl::GetSingleton().SyncOpenMenuSettings();
 	}
 	void PersistCloseMenuKeys(const ImGuiVRHelperPluginAPI::InputCombo* keys, std::size_t n, void*)
@@ -366,9 +365,7 @@ namespace ImGuiVRHelper
 		namespace API = ImGuiVRHelperPluginAPI;
 		for (std::size_t i = 0; i < n; ++i) {
 			const auto dev = keys[i].GetDevice();
-			if (dev != API::InputDeviceType::Primary &&
-				dev != API::InputDeviceType::Secondary &&
-				dev != API::InputDeviceType::Both) {
+			if (!MenuChords::IsControllerDevice(dev)) {
 				logs::warn("RegisterCombo(client={}): unsupported input device {}; rejected",
 					client_id, static_cast<int>(dev));
 				return 0;
@@ -401,7 +398,7 @@ namespace ImGuiVRHelper
 		// n == 0 clears the binding (unbind) — keys may be null. A non-empty
 		// rebind needs valid keys and a sane chord length. The matcher already
 		// treats an empty key set as never-fires, so a cleared combo is inert.
-		if (n > 8 || (n > 0 && !keys))
+		if (n > MenuChords::kMaxChordKeys || (n > 0 && !keys))
 			return;
 		ImGuiVRHelperPluginAPI::ComboRebindFn cb = nullptr;
 		void* user = nullptr;
@@ -514,28 +511,12 @@ namespace ImGuiVRHelper
 		}
 		// Flag identical chords (same set of device+key) so the UI can warn when
 		// two combos clash. O(n^2) but n is tiny (a handful of combos).
-		const auto sameChord = [](const std::vector<ImGuiVRHelperPluginAPI::InputCombo>& a,
-								   const std::vector<ImGuiVRHelperPluginAPI::InputCombo>& b) {
-			if (a.empty() || a.size() != b.size())
-				return false;
-			for (const auto& k : a) {
-				bool found = false;
-				for (const auto& k2 : b)
-					if (k2.GetDevice() == k.GetDevice() && k2.GetKey() == k.GetKey()) {
-						found = true;
-						break;
-					}
-				if (!found)
-					return false;
-			}
-			return true;
-		};
 		// Any two registered combos sharing a chord clash off-panel (an off-panel combo is active
 		// off the panel; a global one is active everywhere), so flag every chord match. On-panel UI
 		// buttons aren't registered combos, so they're never part of this pass.
 		for (size_t i = 0; i < out.size(); ++i)
 			for (size_t j = i + 1; j < out.size(); ++j)
-				if (sameChord(out[i].keys, out[j].keys)) {
+				if (!out[i].keys.empty() && MenuChords::SameChord(out[i].keys, out[j].keys)) {
 					out[i].conflict = true;
 					out[j].conflict = true;
 				}
@@ -893,23 +874,26 @@ namespace ImGuiVRHelper
 	{
 		if (m_self_client_id == 0)
 			return;
+		std::vector<ImGuiVRHelperPluginAPI::ComboId> old;
 		{
 			std::scoped_lock lk{ m_mutex };
-			for (const auto id : m_open_menu_combos)
+			old.swap(m_open_menu_combos);
+			for (const auto id : old)
 				m_combos.erase(id);
 		}
-		m_open_menu_combos.clear();
-		// Re-registering resets the matcher's was_matched state. Labels are 1-based
-		// so the controller-map UI can tell the alternatives apart.
+		// Labels are 1-based so the controller-map UI can tell the alternatives apart.
+		std::vector<ImGuiVRHelperPluginAPI::ComboId> fresh;
 		const auto& chords = Overlay::State::GetSingleton().settings.openMenuChords;
 		for (std::size_t i = 0; i < chords.size(); ++i) {
 			const auto label = chords.size() > 1 ? std::format("Open menu ({})", i + 1) : std::string("Open menu");
 			if (const auto id = RegisterCombo(m_self_client_id, chords[i].data(), chords[i].size(),
 					0.0f, label.c_str(), &PersistOpenMenuKeys, nullptr);
 				id != 0)
-				m_open_menu_combos.push_back(id);
+				fresh.push_back(id);
 		}
-		logs::info("Open-menu chords registered: {}", m_open_menu_combos.size());
+		logs::info("Open-menu chords registered: {}", fresh.size());
+		std::scoped_lock lk{ m_mutex };
+		m_open_menu_combos = std::move(fresh);
 	}
 
 	void HelperImpl::SetOpenMenuChord(std::size_t index,
@@ -917,12 +901,9 @@ namespace ImGuiVRHelper
 	{
 		if (!keys || n == 0 || m_self_client_id == 0)
 			return;
-		auto& chords = Overlay::State::GetSingleton().settings.openMenuChords;
-		const MenuChords::Chord chord(keys, keys + n);
-		const bool ok = index == chords.size() ? MenuChords::AddChord(chords, chord) :
-		                                         MenuChords::ReplaceChord(chords, index, chord);
-		if (!ok) {
-			logs::info("SetOpenMenuChord({}): rejected (empty, duplicate or list full)", index);
+		if (!MenuChords::ReplaceChord(Overlay::State::GetSingleton().settings.openMenuChords, index,
+				MenuChords::Chord(keys, keys + n))) {
+			logs::info("SetOpenMenuChord({}): rejected (stale index, empty or duplicate)", index);
 			return;
 		}
 		RegisterOpenMenuCombos();
@@ -930,11 +911,24 @@ namespace ImGuiVRHelper
 		logs::info("Open-menu chord {} set to {} keys", index, n);
 	}
 
+	void HelperImpl::AddOpenMenuChord(const ImGuiVRHelperPluginAPI::InputCombo* keys, std::size_t n)
+	{
+		if (!keys || n == 0 || m_self_client_id == 0)
+			return;
+		if (!MenuChords::AddChord(Overlay::State::GetSingleton().settings.openMenuChords,
+				MenuChords::Chord(keys, keys + n))) {
+			logs::info("AddOpenMenuChord: rejected (empty, duplicate or list full)");
+			return;
+		}
+		RegisterOpenMenuCombos();
+		Overlay::SaveSettings();
+		logs::info("Open-menu chord added ({} keys)", n);
+	}
+
 	void HelperImpl::AddOpenMenuPreset(MenuChords::Preset preset)
 	{
 		const auto chord = MenuChords::PresetChord(preset);
-		SetOpenMenuChord(Overlay::State::GetSingleton().settings.openMenuChords.size(),
-			chord.data(), chord.size());
+		AddOpenMenuChord(chord.data(), chord.size());
 	}
 
 	void HelperImpl::RemoveOpenMenuChord(std::size_t index)
@@ -1330,8 +1324,13 @@ namespace ImGuiVRHelper
 		// releases focus. Switching between open overlays is the cycle shortcut's
 		// job, so open is a no-op while one is already focused.
 		// Drain every chord's latch (no short-circuit) so none stays stale.
+		std::vector<ImGuiVRHelperPluginAPI::ComboId> openIds;
+		{
+			std::scoped_lock lk{ m_mutex };
+			openIds = m_open_menu_combos;
+		}
 		bool openFired = false;
-		for (const auto id : m_open_menu_combos)
+		for (const auto id : openIds)
 			openFired |= ComboFired(id);
 		if (openFired) {
 			if (m_focused_client == 0 && OverlayOpenAllowed(0)) {

@@ -21,12 +21,12 @@ namespace ImGuiVRHelper::MenuChords
 	/// Alternatives: any chord in the list activates.
 	using ChordList = std::vector<Chord>;
 
-	/// Alternative chords kept per action, and keys per chord (the bound
-	/// HelperImpl::RegisterCombo enforces).
+	/// Alternative chords kept per action.
 	inline constexpr std::size_t kMaxChords = 4;
+	/// Keys per chord, as enforced by HelperImpl::RegisterCombo.
 	inline constexpr std::size_t kMaxChordKeys = 8;
 
-	/// RE button codes (see ImGuiVRHelperPluginAPI::Button / Input::ButtonName).
+	/// RE button codes (RE::BSOpenVRControllerDevice::Keys kXA / kBY).
 	inline constexpr uint32_t kKeyAX = 7;
 	inline constexpr uint32_t kKeyBY = 1;
 
@@ -74,15 +74,23 @@ namespace ImGuiVRHelper::MenuChords
 			[&](const Chord& c) { return SameChord(c, chord); });
 	}
 
-	/// Drop invalid keys and duplicate keys, cap the length. An empty result
-	/// means the chord is unusable.
+	/// The devices the combo matcher can read.
+	inline bool IsControllerDevice(ImGuiVRHelperPluginAPI::InputDeviceType d)
+	{
+		using Dev = ImGuiVRHelperPluginAPI::InputDeviceType;
+		return d == Dev::Primary || d == Dev::Secondary || d == Dev::Both;
+	}
+
+	/// Drop keys the matcher cannot read and duplicate keys, cap the length. An
+	/// empty result means the chord is unusable.
 	inline Chord Sanitize(const Chord& chord)
 	{
 		Chord out;
 		for (const auto& k : chord) {
 			if (out.size() >= kMaxChordKeys)
 				break;
-			if (!k.IsValid() || std::find(out.begin(), out.end(), k) != out.end())
+			if (!k.IsValid() || !IsControllerDevice(k.GetDevice()) ||
+				std::find(out.begin(), out.end(), k) != out.end())
 				continue;
 			out.push_back(k);
 		}

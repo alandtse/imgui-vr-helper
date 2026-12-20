@@ -224,9 +224,11 @@ namespace ImGuiVRHelper
 
 		/// Open-menu chords: any one of Settings::openMenuChords brings up the
 		/// active mod overlay. These edit that list (the source of truth),
-		/// re-register the live combos and persist. `index` == chord count
-		/// appends. No-op for an empty / duplicate chord or a full list.
+		/// re-register the live combos and persist. SetOpenMenuChord replaces
+		/// the chord at `index`; AddOpenMenuChord appends. Both are no-ops for an
+		/// empty / duplicate chord, a stale index or a full list.
 		void SetOpenMenuChord(std::size_t index, const ImGuiVRHelperPluginAPI::InputCombo* keys, std::size_t n);
+		void AddOpenMenuChord(const ImGuiVRHelperPluginAPI::InputCombo* keys, std::size_t n);
 		void AddOpenMenuPreset(MenuChords::Preset preset);
 		void RemoveOpenMenuChord(std::size_t index);
 
@@ -317,12 +319,11 @@ namespace ImGuiVRHelper
 		/// Helper-owned combos for opening / closing the active overlay (the
 		/// menu activation taken over from clients). Keys persist in
 		/// Overlay::Settings; rebinds route through their on_rebind.
-		std::vector<ImGuiVRHelperPluginAPI::ComboId> m_open_menu_combos;  ///< one per open chord
+		std::vector<ImGuiVRHelperPluginAPI::ComboId> m_open_menu_combos;  ///< one per open chord; guarded by m_mutex
 		ImGuiVRHelperPluginAPI::ComboId m_close_menu_combo = 0;
 
 		/// (Re)register one combo per Settings::openMenuChords entry, dropping
-		/// any previously registered. Resets match state, so a chord held while
-		/// editing cannot fire spuriously.
+		/// any previously registered.
 		void RegisterOpenMenuCombos();
 
 		/// Last client overlay that held focus (the helper's own settings UI is

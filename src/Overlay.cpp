@@ -109,9 +109,8 @@ namespace ImGuiVRHelper::Overlay
 			};
 			readCombos("closeMenuKeys", s.closeMenuKeys);
 
-			// Open-menu chords: an array of chords, each an array of packed ints.
-			// Files written before multi-chord support hold one flat openMenuKeys
-			// array; migrate it to a single chord. An empty array means unbound.
+			// openMenuChords is an array of packed-int arrays (empty = unbound); a
+			// legacy flat openMenuKeys array becomes one chord.
 			if (auto chords = t["openMenuChords"].as_array()) {
 				s.openMenuChords.clear();
 				for (const auto& el : *chords) {
@@ -123,8 +122,7 @@ namespace ImGuiVRHelper::Overlay
 						if (auto n = v.value<int64_t>())
 							packed.push_back(*n);
 					}
-					if (s.openMenuChords.size() < MenuChords::kMaxChords)
-						MenuChords::AddChord(s.openMenuChords, MenuChords::FromPacked(packed));
+					MenuChords::AddChord(s.openMenuChords, MenuChords::FromPacked(packed));
 				}
 			} else if (auto legacy = t["openMenuKeys"].as_array()) {
 				s.openMenuChords.clear();

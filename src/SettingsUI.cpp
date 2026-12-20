@@ -324,6 +324,9 @@ namespace ImGuiVRHelper::SettingsUI
 			const auto& chords = s.openMenuChords;
 			if (chords.empty())
 				ImGui::TextDisabled("    No open combo bound.");
+			// Rebind callbacks address chords by list position, so freeze the list
+			// while one is recording.
+			ImGui::BeginDisabled(ComboRecording::IsActive());
 			std::size_t remove = chords.size();
 			for (std::size_t i = 0; i < chords.size(); ++i) {
 				ImGui::PushID(static_cast<int>(i));
@@ -345,16 +348,16 @@ namespace ImGuiVRHelper::SettingsUI
 					remove = i;
 				ImGui::PopID();
 			}
+			ImGui::EndDisabled();
 			if (remove < chords.size())
 				impl.RemoveOpenMenuChord(remove);
 
 			const bool full = chords.size() >= MenuChords::kMaxChords;
-			ImGui::BeginDisabled(full);
+			ImGui::BeginDisabled(full || ComboRecording::IsActive());
 			if (ImGui::Button("Add open combo")) {
 				ComboRecording::Begin(impl.GetSelfClientId(), "Open mod overlay", +[](const ImGuiVRHelperPluginAPI::InputCombo* keys, std::size_t n, void*) {
 						if (n == 0) return;
-						auto& h = HelperImpl::GetSingleton();
-						h.SetOpenMenuChord(Overlay::State::GetSingleton().settings.openMenuChords.size(), keys, n); }, nullptr, 5.0f);
+						HelperImpl::GetSingleton().AddOpenMenuChord(keys, n); }, nullptr, 5.0f);
 			}
 			ImGui::SameLine();
 			if (ImGui::Button("Add split-hand preset"))
