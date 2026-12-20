@@ -10,6 +10,8 @@
 #include "HudDisplay.h"
 #include "HudRender.h"
 #include "Overlay.h"
+#include "internal/HUDGeometry.h"
+#include "internal/VRUtils.h"
 
 namespace ImGuiVRHelper::HUDDemo
 {
@@ -117,6 +119,67 @@ namespace ImGuiVRHelper::HUDDemo
 		dl->AddRect(ImVec2(0.5f, 0.5f), ImVec2(w - 0.5f, h - 0.5f),
 			colBorder, 0, 0, 3.0f);
 
+		// Overlay projected eye hidden-area mask triangles + binocular safe rectangle
+		// onto the calibration grid so headset mask alignment can be inspected live.
+		Util::HMDSafeAreaResult safeArea;
+		Util::HMDEyeGeometry eyeL, eyeR;
+		float projL[4]{}, projR[4]{};
+		const auto& settings = Overlay::State::GetSingleton().settings;
+		const float hudDepth = std::max(Overlay::Config::kMinGlobalHUDDepthMetres, settings.hudDepth);
+		const float coverage = std::clamp(settings.hudCoverage,
+			Overlay::Config::kMinHUDCoverage, Overlay::Config::kMaxHUDCoverage);
+		const bool haveOptics =
+			Util::CachedProjectionRaw(vr::Eye_Left, projL[0], projL[1], projL[2], projL[3]) &&
+			Util::CachedProjectionRaw(vr::Eye_Right, projR[0], projR[1], projR[2], projR[3]) &&
+			Util::CachedHMDSafeArea(safeArea) &&
+			Util::CachedHMDEyeGeometry(vr::Eye_Left, eyeL) &&
+			Util::CachedHMDEyeGeometry(vr::Eye_Right, eyeR);
+
+		if (haveOptics) {
+			const InSceneOverlay::HUDQuad activeQuad = InSceneOverlay::ComputeEffectiveHUDQuad(
+				settings.hudFitSafeArea, safeArea, projL, projR, hudDepth, coverage);
+			if (activeQuad.width > 0.0f && activeQuad.height > 0.0f) {
+				const float qMinX = (activeQuad.centerX - 0.5f * activeQuad.width) / hudDepth;
+				const float qMaxX = (activeQuad.centerX + 0.5f * activeQuad.width) / hudDepth;
+				const float qMinY = (activeQuad.centerY - 0.5f * activeQuad.height) / hudDepth;
+				const float qMaxY = (activeQuad.centerY + 0.5f * activeQuad.height) / hudDepth;
+				const auto tanToScreen = [&](const Util::Point2D& tanPt) {
+					const float nx = (tanPt.x - qMinX) / (qMaxX - qMinX);
+					const float ny = (qMaxY - tanPt.y) / (qMaxY - qMinY);
+					return ImVec2(nx * w, ny * h);
+				};
+				const auto drawEyeMask = [&](const Util::HMDEyeGeometry& eye, ImU32 fill, ImU32 edge) {
+					const std::size_t triPts = eye.hiddenTris.size() - (eye.hiddenTris.size() % 3);
+					for (std::size_t i = 0; i < triPts; i += 3) {
+						Util::Point2D t0, t1, t2;
+						if (!Util::ProjectNormalizedEyePointToHeadTangents(
+								eye.hiddenTris[i].x, eye.hiddenTris[i].y, eye, hudDepth, t0) ||
+							!Util::ProjectNormalizedEyePointToHeadTangents(
+								eye.hiddenTris[i + 1].x, eye.hiddenTris[i + 1].y, eye, hudDepth, t1) ||
+							!Util::ProjectNormalizedEyePointToHeadTangents(
+								eye.hiddenTris[i + 2].x, eye.hiddenTris[i + 2].y, eye, hudDepth, t2)) {
+							continue;
+						}
+						const ImVec2 p0 = tanToScreen(t0);
+						const ImVec2 p1 = tanToScreen(t1);
+						const ImVec2 p2 = tanToScreen(t2);
+						dl->AddTriangleFilled(p0, p1, p2, fill);
+						dl->AddTriangle(p0, p1, p2, edge, 1.0f);
+					}
+				};
+				drawEyeMask(eyeL, IM_COL32(255, 60, 60, 70), IM_COL32(255, 90, 90, 150));
+				drawEyeMask(eyeR, IM_COL32(255, 60, 200, 55), IM_COL32(255, 110, 220, 140));
+
+				if (safeArea.valid) {
+					const ImVec2 sTL = tanToScreen({ safeArea.safeTangents.left, safeArea.safeTangents.top });
+					const ImVec2 sBR = tanToScreen({ safeArea.safeTangents.right, safeArea.safeTangents.bottom });
+					dl->AddRect(sTL, sBR, IM_COL32(60, 240, 255, 220), 0.0f, 0, 2.5f);
+					dl->AddText(ImVec2(std::max(4.0f, sTL.x + 6.0f), std::max(4.0f, sTL.y + 6.0f)),
+						IM_COL32(60, 240, 255, 240), "SAFE AREA");
+				}
+			}
+		}
+
 		// Center crosshair + filled dot.
 		const ImVec2 ctr(w * 0.5f, h * 0.5f);
 		dl->AddLine(ImVec2(ctr.x - 40, ctr.y), ImVec2(ctr.x + 40, ctr.y), colCenter, 2.0f);
@@ -141,6 +204,18 @@ namespace ImGuiVRHelper::HUDDemo
 			ImGui::Text("Panel: %.0f x %.0f", w, h);
 			ImGui::Text("Major lines: every %.0f px", kMajorStep);
 			ImGui::Text("Minor lines: every %.0f px", kMinorStep);
+			if (haveOptics) {
+				ImGui::Separator();
+				ImGui::Text("HUD fit safe area: %s (cov %.2f)",
+					settings.hudFitSafeArea ? "ON" : "OFF", coverage);
+				ImGui::Text("Mask tris L/R: %zu / %zu   Cant: %.1f / %.1f deg",
+					eyeL.hiddenTris.size() / 3, eyeR.hiddenTris.size() / 3,
+					safeArea.eyeCantDeg[0], safeArea.eyeCantDeg[1]);
+				if (safeArea.valid) {
+					ImGui::Text("Safe FOV ratio: %.1f%%   IPD: %.1f mm",
+						safeArea.safeAreaFractionOfRaw * 100.0f, Util::GetIPDFromHMD() * 1000.0f);
+				}
+			}
 			ImGui::Spacing();
 			ImGui::TextDisabled("Toggle off in Settings -> Diagnostics.");
 			(void)kLoremIpsum;  // kept around for potential future text test
