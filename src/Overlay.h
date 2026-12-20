@@ -18,6 +18,7 @@
 #include <openvr.h>
 
 #include "ImGuiVRHelperInput.h"  // InputDeviceType
+#include "internal/DiagnosticsKey.h"
 #include "internal/MenuChords.h"
 #include "internal/OverlayPlacement.h"
 
@@ -83,10 +84,11 @@ namespace ImGuiVRHelper::Overlay
 		inline constexpr float kMinHUDCoverage = Placement::kMinHUDCoverage;
 		inline constexpr float kMaxHUDCoverage = Placement::kMaxHUDCoverage;
 
-		// HMD-relative defaults (meters).
-		inline constexpr float kDefaultHMDOffsetX = 0.195f;
-		inline constexpr float kDefaultHMDOffsetY = -0.375f;
-		inline constexpr float kDefaultHMDOffsetZ = -1.355f;
+		// HMD-relative defaults (meters). Defined in the pure placement module so
+		// the untouched-offset rule and its unit tests use the same numbers.
+		inline constexpr float kDefaultHMDOffsetX = Placement::kDefaultHMDOffsetX;
+		inline constexpr float kDefaultHMDOffsetY = Placement::kDefaultHMDOffsetY;
+		inline constexpr float kDefaultHMDOffsetZ = Placement::kDefaultHMDOffsetZ;
 
 		// Controller-relative defaults (meters).
 		inline constexpr float kDefaultControllerOffsetX = 0.295f;
@@ -285,6 +287,16 @@ namespace ImGuiVRHelper::Overlay
 		/// it into the eye buffers. Falls back to in-scene rendering whenever the
 		/// runtime cannot host it; toggling off and on retries.
 		bool useRuntimeOverlay = false;
+
+		/// Fit HUD-mode quads inside the headset's binocular unmasked frustum
+		/// computed from GetProjectionRaw + GetHiddenAreaMesh. Keeps HUD edges
+		/// (like top-left banners/menus) off the lens mask across HMDs.
+		bool hudFitSafeArea = true;
+
+		/// Virtual-key code for the diagnostics hotkey (default F8); 0 disables it.
+		int diagnosticBundleVK = DiagnosticsKey::kDefaultBundleVK;
+		/// Modifier VK held with diagnosticBundleVK (default Shift); 0 requires the bare key.
+		int diagnosticBundleModifierVK = DiagnosticsKey::kDefaultBundleModifierVK;
 	};
 
 	// ---- Runtime state --------------------------------------------------
@@ -391,6 +403,8 @@ namespace ImGuiVRHelper::Overlay
 
 		bool lastKnownLeftHandedMode = false;
 		bool overlayVisible = false;  ///< populated by HelperImpl::IsOverlayVisible
+		bool hasCustomHMDOffsets = false;
+		bool checkedHMDSafeAreaStartup = false;
 
 		/// Set by HelperImpl::RequestReposition when the focused client calls it this frame (its
 		/// own on-panel "Move" affordance, held with trigger); consumed (and reset false) by

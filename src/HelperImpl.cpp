@@ -476,6 +476,16 @@ namespace ImGuiVRHelper
 		return it->second.texture;
 	}
 
+	winrt::com_ptr<ID3D11Texture2D> HelperImpl::PeekClientPanelTexture(uint32_t client_id)
+	{
+		std::scoped_lock lk{ m_mutex };
+		auto it = m_clients.find(client_id);
+		if (it == m_clients.end())
+			return nullptr;
+		// Not EnsureClientTextureLocked: allocating would mutate the state being reported.
+		return it->second.texture;
+	}
+
 	winrt::com_ptr<ID3D11Texture2D> HelperImpl::GetActiveRebindTexture()
 	{
 		if (m_rebind_client_id == 0 || !ComboRecording::IsActive())
@@ -1981,6 +1991,53 @@ namespace ImGuiVRHelper
 
 		// Drag state machine + combo recording before the focus reconciler,
 		// which treats ComboRecording::IsActive() as part of "self active".
+		{
+			auto& overlayState = Overlay::State::GetSingleton();
+			if (!overlayState.checkedHMDSafeAreaStartup) {
+				Util::HMDSafeAreaResult safeArea;
+				Util::HMDEyeGeometry eyeL, eyeR;
+				if (Util::CachedHMDSafeArea(safeArea) &&
+					Util::CachedHMDEyeGeometry(vr::Eye_Left, eyeL) &&
+					Util::CachedHMDEyeGeometry(vr::Eye_Right, eyeR)) {
+					overlayState.checkedHMDSafeAreaStartup = true;
+					auto& s = overlayState.settings;
+					const float panelW = s.menuScale;
+					const float panelH = s.menuScale * Overlay::Config::kOverlayAspect;
+					const auto vis = Util::CheckHeadPanelVisibility(
+						s.hmdOffsetX, s.hmdOffsetY, s.hmdOffsetZ, panelW, panelH, eyeL, eyeR);
+					if (vis.valid && !vis.allCornersVisible) {
+						if (!overlayState.hasCustomHMDOffsets && safeArea.valid) {
+							Overlay::Placement::ComputeSafePanelOffsets(
+								safeArea.safeTangents, panelW, panelH, -s.hmdOffsetZ,
+								false, s.hmdOffsetX, s.hmdOffsetY, s.hmdOffsetZ);
+							if (s.positioningMethod == Overlay::PositioningMethod::FixedWorld) {
+								OverlayDrag::SetFixedToCurrentHMD();
+							}
+							Overlay::SaveSettings();
+							logs::info(
+								"Relocated default HMD panel offset into binocular unmasked area: "
+								"({:.3f}, {:.3f}, {:.3f})",
+								s.hmdOffsetX, s.hmdOffsetY, s.hmdOffsetZ);
+						} else {
+							logs::warn(
+								"Configured HMD panel ({:.3f}, {:.3f}, {:.3f}, scale={:.2f}) clips HMD view/mask "
+								"[edges:{}{}{}{}{}] [eyes:{}{}]; open Settings -> Overlay -> 'Fit HMD overlay to safe view'",
+								s.hmdOffsetX, s.hmdOffsetY, s.hmdOffsetZ, s.menuScale,
+								vis.leftEdgeClipped ? " left" : "",
+								vis.rightEdgeClipped ? " right" : "",
+								vis.topEdgeClipped ? " top" : "",
+								vis.bottomEdgeClipped ? " bottom" : "",
+								(!vis.leftEdgeClipped && !vis.rightEdgeClipped &&
+									!vis.topEdgeClipped && !vis.bottomEdgeClipped) ?
+									" center" :
+									"",
+								vis.occludedInLeft ? " L" : "",
+								vis.occludedInRight ? " R" : "");
+						}
+					}
+				}
+			}
+		}
 		OverlayDrag::UpdateFixedWorldPositioning();
 		VRRecenter::OnFrame();
 		OverlayDrag::Update();

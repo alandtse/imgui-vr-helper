@@ -13,6 +13,7 @@
 #include <SimpleMath.h>
 #include <openvr.h>
 
+#include "HMDSafeArea.h"
 #include "ImGuiVRHelperInput.h"  // InputDeviceType
 #include "VRMath.h"              // matrix conversion helpers (re-exported)
 
@@ -71,6 +72,23 @@ namespace ImGuiVRHelper::Util
 
 	/// One-time-cached raw projection tangents. Returns false until populated.
 	bool CachedProjectionRaw(vr::EVREye eye, float& left, float& right, float& bottom, float& top);
+
+	/// One-time-cached binocular safe visible area (from GetProjectionRaw,
+	/// GetEyeToHeadTransform, and GetHiddenAreaMesh). Returns false until populated.
+	bool CachedHMDSafeArea(HMDSafeAreaResult& out);
+
+	/// One-time-cached per-eye geometry including hidden-area mesh vertices.
+	bool CachedHMDEyeGeometry(vr::EVREye eye, HMDEyeGeometry& out);
+
+	/// Model and tracking system strings cached for diagnostic reporting only.
+	bool CachedHMDIdentifiers(std::string& outModel, std::string& outDriver);
+
+	/// Cached IPD in metres. Returns false when the cache has not been
+	/// populated yet -- distinct from a runtime that reported nothing, where
+	/// `outReported` is false and `outMetres` holds the 64 mm assumption the
+	/// helper falls back to. Diagnostics must not present that assumption as a
+	/// measurement.
+	bool CachedIPD(float& outMetres, bool& outReported);
 
 	/// Model-specific "tip" transform (local-to-device) for the controller at
 	/// `index`, from that controller's render model "tip" component -- Valve's

@@ -15,6 +15,8 @@
 #include <SimpleMath.h>
 #include <openvr.h>
 
+#include <string>
+
 #include "Overlay.h"
 
 struct ID3D11Texture2D;
@@ -65,4 +67,7 @@ namespace ImGuiVRHelper::InSceneOverlay
 	/// so we never double-drive the VR runtime.
 	bool IsRenderPathDisabled();
 	void DisableRenderPath(const char* reason);
+
+	/// The recorded latch reason; empty when the render path is healthy.
+	std::string RenderPathDisabledReason();
 }

@@ -24,4 +24,8 @@ namespace ImGuiVRHelper::RuntimeOverlay
 
 	/// One-line reason for the current hosting state, for the settings UI.
 	const char* StatusText();
+
+	/// Name of the detected backend; any thread.
+	const char* BackendName();
+	bool BackendDetected();
 }

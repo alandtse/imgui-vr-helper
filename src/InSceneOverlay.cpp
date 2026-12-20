@@ -15,6 +15,7 @@
 
 #include "internal/HUDOcclusion.h"
 
+#include "Diagnostics.h"
 #include "Globals.h"
 #include "HelperImpl.h"
 #include "Input.h"
@@ -882,6 +883,16 @@ float4 main(PS_INPUT input) : SV_TARGET
 
 		std::atomic<bool> g_renderDisabled{ false };
 
+		std::mutex g_renderDisabledReasonMutex;
+		std::string g_renderDisabledReason;
+
+		void RecordDisabledReason(const char* reason)
+		{
+			std::lock_guard lock(g_renderDisabledReasonMutex);
+			if (g_renderDisabledReason.empty())
+				g_renderDisabledReason = reason ? reason : "unspecified";
+		}
+
 		// ---- Submit hook ------------------------------------------------
 
 		struct SubmitDetour
@@ -1049,6 +1060,7 @@ float4 main(PS_INPUT input) : SV_TARGET
 		// vrclient/d3d11. Skip the hook so the game survives capture.
 		if (GetModuleHandleW(L"renderdoc.dll")) {
 			g_renderDisabled.store(true, std::memory_order_relaxed);
+			RecordDisabledReason("renderdoc.dll detected; Submit detour skipped");
 			logs::warn("InSceneOverlay::Install: renderdoc.dll detected; Submit detour skipped, in-scene overlay disabled");
 			return;
 		}
@@ -1079,9 +1091,12 @@ float4 main(PS_INPUT input) : SV_TARGET
 		if (!Util::CachedProjectionRaw(vr::Eye_Left, projL[0], projL[1], projL[2], projL[3]) ||
 			!Util::CachedProjectionRaw(vr::Eye_Right, projR[0], projR[1], projR[2], projR[3]))
 			return false;
-		const HUDQuad quad = ComputeHUDQuad(projL, projR, depth, coverage);
+		Util::HMDSafeAreaResult safeArea;
+		Util::CachedHMDSafeArea(safeArea);
+		const bool fitSafe = Overlay::State::GetSingleton().settings.hudFitSafeArea;
+		const HUDQuad quad = ComputeEffectiveHUDQuad(fitSafe, safeArea, projL, projR, depth, coverage);
 		const Matrix model = Matrix::CreateScale(quad.width, quad.height, 1.0f) *
-		                     Matrix::CreateTranslation(0.0f, quad.centerY, -depth);
+		                     Matrix::CreateTranslation(quad.centerX, quad.centerY, -depth);
 		outWvp = (model * matrices.HUDViewProj(depth)).Transpose();
 		return true;
 	}
@@ -1097,9 +1112,18 @@ float4 main(PS_INPUT input) : SV_TARGET
 		bool expected = false;
 		if (g_renderDisabled.compare_exchange_strong(expected, true,
 				std::memory_order_relaxed)) {
+			RecordDisabledReason(reason);
 			logs::error("InSceneOverlay: render path disabled for this session ({})",
 				reason ? reason : "unspecified");
+			// Queue a report now: after the latch nothing renders, so the settings button is unreachable.
+			Diagnostics::RequestBundle();
 		}
+	}
+
+	std::string RenderPathDisabledReason()
+	{
+		std::lock_guard lock(g_renderDisabledReasonMutex);
+		return g_renderDisabledReason;
 	}
 
 	namespace
@@ -1147,11 +1171,13 @@ float4 main(PS_INPUT input) : SV_TARGET
 		float projL[4], projR[4];
 		Util::CachedProjectionRaw(vr::Eye_Left, projL[0], projL[1], projL[2], projL[3]);
 		Util::CachedProjectionRaw(vr::Eye_Right, projR[0], projR[1], projR[2], projR[3]);
+		Util::HMDSafeAreaResult safeArea;
+		Util::CachedHMDSafeArea(safeArea);
 		const auto planeWvp = [&](float depth, float cover) {
-			const HUDQuad quad = ComputeHUDQuad(projL, projR, depth, cover);
+			const HUDQuad quad = ComputeEffectiveHUDQuad(s.hudFitSafeArea, safeArea, projL, projR, depth, cover);
 			const Matrix model =
 				Matrix::CreateScale(quad.width, quad.height, 1.0f) *
-				Matrix::CreateTranslation(0.0f, quad.centerY, -depth);
+				Matrix::CreateTranslation(quad.centerX, quad.centerY, -depth);
 			return (model * matrices.HUDViewProj(depth)).Transpose();
 		};
 		const Matrix hudWvp = planeWvp(hudDepth, coverage);
@@ -1198,10 +1224,12 @@ float4 main(PS_INPUT input) : SV_TARGET
 		float projL[4], projR[4];
 		Util::CachedProjectionRaw(vr::Eye_Left, projL[0], projL[1], projL[2], projL[3]);
 		Util::CachedProjectionRaw(vr::Eye_Right, projR[0], projR[1], projR[2], projR[3]);
-		const HUDQuad q = ComputeHUDQuad(projL, projR, hudDepth, coverage);
+		Util::HMDSafeAreaResult safeArea;
+		Util::CachedHMDSafeArea(safeArea);
+		const HUDQuad q = ComputeEffectiveHUDQuad(s.hudFitSafeArea, safeArea, projL, projR, hudDepth, coverage);
 
 		const Matrix model = Matrix::CreateScale(q.width, q.height, 1.0f) *
-		                     Matrix::CreateTranslation(0.0f, q.centerY, -hudDepth);
+		                     Matrix::CreateTranslation(q.centerX, q.centerY, -hudDepth);
 		ConstantBufferData cb;
 		cb.wvp = (model * matrices.vpHeadSpace).Transpose();
 		DrawQuad(ctx, cb, srv);

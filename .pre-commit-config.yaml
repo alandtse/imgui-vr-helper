@@ -10,7 +10,9 @@ repos:
         exclude: ^(lib|third_party)/
       - id: mixed-line-ending
         args: [--fix=lf]
-        exclude: ^(lib|third_party)/
+        # .gitattributes mandates CRLF for *.cmd/*.bat (Windows requires it for
+        # batch files), so this hook must not "fix" them to LF behind its back.
+        exclude: ^(lib|third_party)/|\.(cmd|bat)$
       - id: check-yaml
       - id: check-added-large-files
       - id: end-of-file-fixer
@@ -26,7 +28,7 @@ repos:
         exclude: ^(lib|third_party)/
 
   - repo: https://github.com/JohnnyMorganz/stylua
-    rev: v2.6.0
+    rev: v2.7.0
     hooks:
       - id: stylua-github
         args: ["--config-path", "stylua.toml"]

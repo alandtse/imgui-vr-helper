@@ -469,6 +469,25 @@ namespace ImGuiVRHelper::RuntimeOverlay::Core
 		return TickAccess::Authorized;
 	}
 
+	inline const char* BackendName(Backend b) noexcept
+	{
+		switch (b) {
+		case Backend::SteamVR:
+			return "SteamVR";
+		case Backend::OpenComposite:
+			return "OpenComposite";
+		case Backend::Proxy:
+			return "Proxy";
+		case Backend::Headless:
+			return "Headless";
+		case Backend::Unsupported:
+			return "Unsupported";
+		case Backend::Unknown:
+		default:
+			return "Unknown";
+		}
+	}
+
 	inline bool HostingObservable(bool hosting, bool stalled, bool presentMigrated,
 		bool foreignSubmit) noexcept
 	{

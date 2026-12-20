@@ -93,6 +93,9 @@ namespace ImGuiVRHelper
 		/// pass on top of the focused client so the capture reads as a modal.
 		winrt::com_ptr<ID3D11Texture2D> GetActiveRebindTexture();
 
+		/// Read-only peek at a client's panel texture; never allocates one.
+		winrt::com_ptr<ID3D11Texture2D> PeekClientPanelTexture(uint32_t client_id);
+
 		/// Snapshot of all currently-registered HUD-mode clients
 		/// (kClientFlag_HUDMode set in their flags), returned as
 		/// (client_id, panel_texture) pairs. Both fields filled — the

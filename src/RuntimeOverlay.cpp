@@ -657,6 +657,16 @@ namespace ImGuiVRHelper::RuntimeOverlay
 			g_gate.ForeignThreadSeen());
 	}
 
+	const char* BackendName()
+	{
+		return Core::BackendName(g_detection.Cached());
+	}
+
+	bool BackendDetected()
+	{
+		return g_detection.Cached() != Core::Backend::Unknown;
+	}
+
 	const char* StatusText()
 	{
 		auto& host = Host();
