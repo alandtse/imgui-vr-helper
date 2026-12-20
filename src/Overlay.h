@@ -18,6 +18,7 @@
 #include <openvr.h>
 
 #include "ImGuiVRHelperInput.h"  // InputDeviceType
+#include "internal/DiagnosticsKey.h"
 #include "internal/OverlayPlacement.h"
 
 namespace ImGuiVRHelper::Overlay
@@ -291,6 +292,11 @@ namespace ImGuiVRHelper::Overlay
 		/// computed from GetProjectionRaw + GetHiddenAreaMesh. Keeps HUD edges
 		/// (like top-left banners/menus) off the lens mask across HMDs.
 		bool hudFitSafeArea = true;
+
+		/// Virtual-key code for the diagnostics hotkey (default F8); 0 disables it.
+		int diagnosticBundleVK = DiagnosticsKey::kDefaultBundleVK;
+		/// Modifier VK held with diagnosticBundleVK (default Shift); 0 requires the bare key.
+		int diagnosticBundleModifierVK = DiagnosticsKey::kDefaultBundleModifierVK;
 	};
 
 	// ---- Runtime state --------------------------------------------------

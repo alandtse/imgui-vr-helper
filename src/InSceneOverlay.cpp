@@ -15,6 +15,7 @@
 
 #include "internal/HUDOcclusion.h"
 
+#include "Diagnostics.h"
 #include "Globals.h"
 #include "HelperImpl.h"
 #include "Input.h"
@@ -882,6 +883,16 @@ float4 main(PS_INPUT input) : SV_TARGET
 
 		std::atomic<bool> g_renderDisabled{ false };
 
+		std::mutex g_renderDisabledReasonMutex;
+		std::string g_renderDisabledReason;
+
+		void RecordDisabledReason(const char* reason)
+		{
+			std::lock_guard lock(g_renderDisabledReasonMutex);
+			if (g_renderDisabledReason.empty())
+				g_renderDisabledReason = reason ? reason : "unspecified";
+		}
+
 		// ---- Submit hook ------------------------------------------------
 
 		struct SubmitDetour
@@ -1049,6 +1060,7 @@ float4 main(PS_INPUT input) : SV_TARGET
 		// vrclient/d3d11. Skip the hook so the game survives capture.
 		if (GetModuleHandleW(L"renderdoc.dll")) {
 			g_renderDisabled.store(true, std::memory_order_relaxed);
+			RecordDisabledReason("renderdoc.dll detected; Submit detour skipped");
 			logs::warn("InSceneOverlay::Install: renderdoc.dll detected; Submit detour skipped, in-scene overlay disabled");
 			return;
 		}
@@ -1100,9 +1112,18 @@ float4 main(PS_INPUT input) : SV_TARGET
 		bool expected = false;
 		if (g_renderDisabled.compare_exchange_strong(expected, true,
 				std::memory_order_relaxed)) {
+			RecordDisabledReason(reason);
 			logs::error("InSceneOverlay: render path disabled for this session ({})",
 				reason ? reason : "unspecified");
+			// Queue a report now: after the latch nothing renders, so the settings button is unreachable.
+			Diagnostics::RequestBundle();
 		}
+	}
+
+	std::string RenderPathDisabledReason()
+	{
+		std::lock_guard lock(g_renderDisabledReasonMutex);
+		return g_renderDisabledReason;
 	}
 
 	namespace

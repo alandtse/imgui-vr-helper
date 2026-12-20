@@ -22,6 +22,7 @@
 
 #include "Hooks.h"
 
+#include "Diagnostics.h"
 #include "Globals.h"
 #include "HelperImpl.h"
 #include "InSceneOcclusion.h"
@@ -33,6 +34,7 @@
 #include "VRKeyboard.h"
 #include "VRRecenter.h"
 #include "internal/Detour.h"
+#include "internal/DiagnosticsKey.h"
 
 #include <RE/B/BSOpenVR.h>
 #include <RE/B/BSOpenVRControllerDevice.h>
@@ -96,6 +98,13 @@ namespace ImGuiVRHelper::Hooks
 			}
 
 			MonitorCSHandoff();
+
+			// Service here, not in DispatchFrame: a latched render path skips DispatchFrame.
+			try {
+				Diagnostics::ServiceRequest();
+			} catch (const std::exception& e) {
+				logs::error("Hooks: diagnostics bundle failed: {}", e.what());
+			}
 
 			if (!InSceneOverlay::IsRenderPathDisabled()) {
 				// Latch the render path off (rather than crash) if a per-frame
@@ -319,11 +328,45 @@ namespace ImGuiVRHelper::Hooks
 		// Future: make this user-configurable via the TOML config.
 		constexpr std::uint32_t kKeyboardToggleDIK = 0x3E;  // DIK_F4
 
+		bool g_diagHotkeyWasDown = false;
+
+		void PollDiagnosticHotkey()
+		{
+			const auto& settings = Overlay::State::GetSingleton().settings;
+			const auto vk = static_cast<int>(settings.diagnosticBundleVK);
+			if (vk == 0)
+				return;
+			const auto modifierVK = static_cast<int>(settings.diagnosticBundleModifierVK);
+
+			// Track the held bit: GetAsyncKeyState's pressed bit is process-global
+			// and another plugin polling the key can consume it.
+			const bool down = (GetAsyncKeyState(vk) & 0x8000) != 0;
+			const bool wasDown = g_diagHotkeyWasDown;
+			g_diagHotkeyWasDown = down;
+			if (!down || wasDown)
+				return;
+
+			if (modifierVK != 0 && (GetAsyncKeyState(modifierVK) & 0x8000) == 0)
+				return;
+
+			Diagnostics::RequestBundle();
+			{
+				const auto keyName = DiagnosticsKey::Name(vk);
+				logs::info("Diagnostics: bundle requested ({}+{} / VK 0x{:02X})",
+					Diagnostics::ModifierName(modifierVK),
+					keyName.empty() ? "unnamed key" : std::string(keyName).c_str(),
+					static_cast<unsigned>(vk));
+			}
+		}
+
 		struct PollInputDevices_t
 		{
 			static void thunk(RE::BSTEventSource<RE::InputEvent*>* a_dispatcher,
 				RE::InputEvent* const* a_events)
 			{
+				// Poll before the render-path early-out: a latched render path must still accept the hotkey.
+				PollDiagnosticHotkey();
+
 				// If the overlay render path is disabled (e.g. Community Shaders
 				// hosts the in-scene overlay, or a VR fault latched us off),
 				// don't feed or swallow input — just chain through so nothing

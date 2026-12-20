@@ -90,6 +90,19 @@ namespace ImGuiVRHelper::Overlay
 			s.toastTopFraction = tomlGet<float>(t, "toastTopFraction", s.toastTopFraction);
 			s.useRuntimeOverlay = tomlGet<bool>(t, "useRuntimeOverlay", s.useRuntimeOverlay);
 			s.hudFitSafeArea = tomlGet<bool>(t, "hudFitSafeArea", s.hudFitSafeArea);
+			// int64_t is required: tomlGet<int> silently returns the default.
+			{
+				const int64_t vk = tomlGet<int64_t>(t, "diagnosticBundleVK",
+					static_cast<int64_t>(s.diagnosticBundleVK));
+				if (vk == 0 || (vk >= 0x08 && vk <= 0xFE))
+					s.diagnosticBundleVK = static_cast<int>(vk);
+			}
+			{
+				const int64_t mod = tomlGet<int64_t>(t, "diagnosticBundleModifierVK",
+					static_cast<int64_t>(s.diagnosticBundleModifierVK));
+				if (mod >= 0 && mod <= 0xFF && DiagnosticsKey::IsSupportedModifier(static_cast<int>(mod)))
+					s.diagnosticBundleModifierVK = static_cast<int>(mod);
+			}
 			State::GetSingleton().hasCustomHMDOffsets = Placement::OffsetsDifferFromDefaults(
 				s.hmdOffsetX, s.hmdOffsetY, s.hmdOffsetZ,
 				Config::kDefaultHMDOffsetX, Config::kDefaultHMDOffsetY, Config::kDefaultHMDOffsetZ);
@@ -201,7 +214,18 @@ namespace ImGuiVRHelper::Overlay
 			    << "hudDepth = " << s.hudDepth << "  # meters\n"
 			    << "hudCoverage = " << s.hudCoverage << "  # 0.2-1.0 fraction of the view\n"
 			    << "hudFitSafeArea = " << (s.hudFitSafeArea ? "true" : "false")
-			    << "  # clip HUD quad inside the binocular unmasked area\n"
+			    << "  # clip HUD quad inside binocular unmasked area\n"
+			    << "# Write a diagnostics report when this chord is pressed (decimal VK\n"
+			    << "# codes; 119 = F8 and 16 = Shift, so the default is Shift+F8;\n"
+			    << "# diagnosticBundleVK = 0 disables it). A chord is used for the same\n"
+			    << "# reason the menu toggle is Shift+F4: a bare function key collides\n"
+			    << "# with mods, with the game's own control map, and with ENB/ReShade\n"
+			    << "# Key*= numbers. Set diagnosticBundleModifierVK = 0 to require the\n"
+			    << "# bare key, or 17 = Ctrl / 18 = Alt to move the chord. Reports go to\n"
+			    << "# Documents\\ImGuiVRHelper and work even when nothing is drawn, so they\n"
+			    << "# are the way to report \"no menu appears\".\n"
+			    << "diagnosticBundleVK = " << s.diagnosticBundleVK << "\n"
+			    << "diagnosticBundleModifierVK = " << s.diagnosticBundleModifierVK << "\n"
 			    << "# Skip drawing the world where the HUD is fully opaque (alpha 254+).\n"
 			    << "# Experimental; VR only.\n"
 			    << "hudDepthOcclusion = " << (s.hudDepthOcclusion ? "true" : "false") << "\n"
