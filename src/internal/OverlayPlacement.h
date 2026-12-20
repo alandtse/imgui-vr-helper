@@ -22,11 +22,40 @@ namespace ImGuiVRHelper::Overlay::Placement
 	// -Z is forward in HMD space; keep >= 25 cm ahead so panels never land inside lenses or behind the head.
 	inline constexpr float kMaxHMDOffsetZ = -0.25f;
 
+	// Built-in HMD-relative menu offsets (meters; -Z is forward). These live here
+	// rather than in Overlay.h so the "has the user moved it?" rule below and its
+	// tests share one definition with production.
+	inline constexpr float kDefaultHMDOffsetX = 0.195f;
+	inline constexpr float kDefaultHMDOffsetY = -0.375f;
+	inline constexpr float kDefaultHMDOffsetZ = -1.355f;
+
 	inline constexpr float kMinGlobalHUDDepthMetres = 0.3f;
 	inline constexpr float kDefaultHUDDepthMetres = 1.0f;
 	inline constexpr float kDefaultHUDCoverage = 0.5f;
 	inline constexpr float kMinHUDCoverage = 0.2f;
 	inline constexpr float kMaxHUDCoverage = 1.0f;
+
+	/// Tolerance for deciding whether saved offsets still match the built-in defaults.
+	/// Loose enough to absorb float round-tripping through a text TOML file, tight
+	/// enough that any deliberate nudge counts as a user choice.
+	inline constexpr float kDefaultOffsetToleranceMetres = 1e-4f;
+
+	/// True when saved offsets differ from the built-in defaults, i.e. the user
+	/// moved the panel themselves.
+	///
+	/// This deliberately compares VALUES rather than asking whether the keys exist
+	/// in the settings file: SaveSettings always writes hmdOffsetX/Y/Z, so every
+	/// file the helper has ever written contains them. A presence test would call
+	/// every existing user "customised" and silently disable the startup
+	/// relocation into the HMD's safe area -- the one case it exists for.
+	inline bool OffsetsDifferFromDefaults(float x, float y, float z,
+		float defaultX, float defaultY, float defaultZ) noexcept
+	{
+		const auto differs = [](float v, float d) {
+			return !std::isfinite(v) || std::abs(v - d) > kDefaultOffsetToleranceMetres;
+		};
+		return differs(x, defaultX) || differs(y, defaultY) || differs(z, defaultZ);
+	}
 
 	/// Clamp HMD-relative offsets (meters; -Z is forward) to valid in-front bounds.
 	/// Non-finite inputs fall back to the provided defaults before clamping.
