@@ -11,6 +11,7 @@
 
 #include "ImGuiVRHelperAPI.h"
 #include "internal/InputLeases.h"
+#include "internal/MenuChords.h"
 
 namespace ImGuiVRHelper
 {
@@ -221,10 +222,21 @@ namespace ImGuiVRHelper
 		/// completes. No-op if `n` == 0.
 		void RebindSelfToggle(const ImGuiVRHelperPluginAPI::InputCombo* keys, std::size_t n);
 
-		/// Replace the helper-owned open- / close-menu combos (the chords that
-		/// bring up / dismiss the active mod overlay) with `keys`. Updates the
-		/// live combo and persists to Settings. No-op if `n` == 0.
-		void RebindOpenMenu(const ImGuiVRHelperPluginAPI::InputCombo* keys, std::size_t n);
+		/// Open-menu chords: any one of Settings::openMenuChords brings up the
+		/// active mod overlay. These edit that list (the source of truth),
+		/// re-register the live combos and persist. `index` == chord count
+		/// appends. No-op for an empty / duplicate chord or a full list.
+		void SetOpenMenuChord(std::size_t index, const ImGuiVRHelperPluginAPI::InputCombo* keys, std::size_t n);
+		void AddOpenMenuPreset(MenuChords::Preset preset);
+		void RemoveOpenMenuChord(std::size_t index);
+
+		/// Mirror the live open-menu combos (which the controller-map UI can
+		/// rebind in place) back into Settings and save.
+		void SyncOpenMenuSettings();
+
+		/// Replace the helper-owned close-menu combo (dismisses the active mod
+		/// overlay) with `keys`. Updates the live combo and persists to
+		/// Settings. No-op if `n` == 0.
 		void RebindCloseMenu(const ImGuiVRHelperPluginAPI::InputCombo* keys, std::size_t n);
 
 		/// Called from the PollInputDevices thunk on a keyboard-toggle
@@ -305,8 +317,13 @@ namespace ImGuiVRHelper
 		/// Helper-owned combos for opening / closing the active overlay (the
 		/// menu activation taken over from clients). Keys persist in
 		/// Overlay::Settings; rebinds route through their on_rebind.
-		ImGuiVRHelperPluginAPI::ComboId m_open_menu_combo = 0;
+		std::vector<ImGuiVRHelperPluginAPI::ComboId> m_open_menu_combos;  ///< one per open chord
 		ImGuiVRHelperPluginAPI::ComboId m_close_menu_combo = 0;
+
+		/// (Re)register one combo per Settings::openMenuChords entry, dropping
+		/// any previously registered. Resets match state, so a chord held while
+		/// editing cannot fire spuriously.
+		void RegisterOpenMenuCombos();
 
 		/// Last client overlay that held focus (the helper's own settings UI is
 		/// excluded — it has its own toggle). The open combo reopens this; 0

@@ -18,12 +18,14 @@
 #include "RuntimeOverlay.h"
 #include "Theme.h"
 #include "WandPointing.h"
+#include "internal/MenuChords.h"
 #include "internal/OverlayPlacement.h"
 
 #include <RE/B/BSOpenVR.h>
 #include <algorithm>
 #include <chrono>
 #include <dxgi.h>
+#include <format>
 #include <imgui_impl_win32.h>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
@@ -258,6 +260,8 @@ namespace ImGuiVRHelper::SettingsUI
 			}
 		}
 
+		void RenderOpenMenuChords(const Overlay::Settings& s);
+
 		void RenderInteractionSection(Overlay::Settings& s)
 		{
 			if (ImGui::CollapsingHeader("Interaction")) {
@@ -303,13 +307,8 @@ namespace ImGuiVRHelper::SettingsUI
 				ImGui::Spacing();
 				ImGui::BulletText("Open / switch a mod overlay");
 				ImGui::TextDisabled("    Brings up the active mod's menu (the launcher up top picks which).");
-				if (ImGui::Button("Rebind open combo")) {
-					auto& impl = HelperImpl::GetSingleton();
-					ComboRecording::Begin(impl.GetSelfClientId(), "Open mod overlay", +[](const ImGuiVRHelperPluginAPI::InputCombo* keys, std::size_t n, void*) {
-							if (n == 0) return;
-							HelperImpl::GetSingleton().RebindOpenMenu(keys, n); }, nullptr, 5.0f);
-				}
-				ImGui::SameLine();
+				RenderOpenMenuChords(s);
+				ImGui::Spacing();
 				if (ImGui::Button("Rebind close combo")) {
 					auto& impl = HelperImpl::GetSingleton();
 					ComboRecording::Begin(impl.GetSelfClientId(), "Close mod overlay", +[](const ImGuiVRHelperPluginAPI::InputCombo* keys, std::size_t n, void*) {
@@ -317,6 +316,54 @@ namespace ImGuiVRHelper::SettingsUI
 							HelperImpl::GetSingleton().RebindCloseMenu(keys, n); }, nullptr, 5.0f);
 				}
 			}
+		}
+
+		void RenderOpenMenuChords(const Overlay::Settings& s)
+		{
+			auto& impl = HelperImpl::GetSingleton();
+			const auto& chords = s.openMenuChords;
+			if (chords.empty())
+				ImGui::TextDisabled("    No open combo bound.");
+			std::size_t remove = chords.size();
+			for (std::size_t i = 0; i < chords.size(); ++i) {
+				ImGui::PushID(static_cast<int>(i));
+				std::string text;
+				for (const auto& k : chords[i]) {
+					if (!text.empty())
+						text += " + ";
+					text += std::format("{} ({})", Input::ButtonName(k.GetKey()), Theme::DeviceName(k.GetDevice()));
+				}
+				ImGui::Text("    %s", text.c_str());
+				ImGui::SameLine();
+				if (ImGui::SmallButton("Rebind")) {
+					ComboRecording::Begin(impl.GetSelfClientId(), "Open mod overlay", +[](const ImGuiVRHelperPluginAPI::InputCombo* keys, std::size_t n, void* user) {
+							if (n == 0) return;
+							HelperImpl::GetSingleton().SetOpenMenuChord(reinterpret_cast<std::uintptr_t>(user), keys, n); }, reinterpret_cast<void*>(static_cast<std::uintptr_t>(i)), 5.0f);
+				}
+				ImGui::SameLine();
+				if (ImGui::SmallButton("Remove"))
+					remove = i;
+				ImGui::PopID();
+			}
+			if (remove < chords.size())
+				impl.RemoveOpenMenuChord(remove);
+
+			const bool full = chords.size() >= MenuChords::kMaxChords;
+			ImGui::BeginDisabled(full);
+			if (ImGui::Button("Add open combo")) {
+				ComboRecording::Begin(impl.GetSelfClientId(), "Open mod overlay", +[](const ImGuiVRHelperPluginAPI::InputCombo* keys, std::size_t n, void*) {
+						if (n == 0) return;
+						auto& h = HelperImpl::GetSingleton();
+						h.SetOpenMenuChord(Overlay::State::GetSingleton().settings.openMenuChords.size(), keys, n); }, nullptr, 5.0f);
+			}
+			ImGui::SameLine();
+			if (ImGui::Button("Add split-hand preset"))
+				impl.AddOpenMenuPreset(MenuChords::Preset::SplitHands);
+			ImGui::EndDisabled();
+			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+				ImGui::SetTooltip("A/X on the secondary hand + B/Y on the primary hand.\nUse when the runtime maps A/X and B/Y to opposite ends of one dpad\n(Steam Frame via OpenComposite), so the default chord can't be pressed.");
+			if (full)
+				ImGui::TextDisabled("    Maximum of %zu open combos.", MenuChords::kMaxChords);
 		}
 
 		void RenderClientsSection()

@@ -102,17 +102,43 @@ namespace ImGuiVRHelper::Overlay
 				if (auto arr = t[key].as_array()) {
 					out.clear();
 					for (const auto& el : *arr) {
-						if (auto v = el.value<int64_t>()) {
-							const uint32_t packed = static_cast<uint32_t>(*v);
-							out.emplace_back(
-								static_cast<ImGuiVRHelperPluginAPI::InputDeviceType>(packed >> 16),
-								packed & 0xFFFFu);
-						}
+						if (auto v = el.value<int64_t>())
+							out.push_back(MenuChords::UnpackCombo(*v));
 					}
 				}
 			};
-			readCombos("openMenuKeys", s.openMenuKeys);
 			readCombos("closeMenuKeys", s.closeMenuKeys);
+
+			// Open-menu chords: an array of chords, each an array of packed ints.
+			// Files written before multi-chord support hold one flat openMenuKeys
+			// array; migrate it to a single chord. An empty array means unbound.
+			if (auto chords = t["openMenuChords"].as_array()) {
+				s.openMenuChords.clear();
+				for (const auto& el : *chords) {
+					const auto* inner = el.as_array();
+					if (!inner)
+						continue;
+					std::vector<int64_t> packed;
+					for (const auto& v : *inner) {
+						if (auto n = v.value<int64_t>())
+							packed.push_back(*n);
+					}
+					if (s.openMenuChords.size() < MenuChords::kMaxChords)
+						MenuChords::AddChord(s.openMenuChords, MenuChords::FromPacked(packed));
+				}
+			} else if (auto legacy = t["openMenuKeys"].as_array()) {
+				s.openMenuChords.clear();
+				std::vector<int64_t> packed;
+				for (const auto& v : *legacy) {
+					if (auto n = v.value<int64_t>())
+						packed.push_back(*n);
+				}
+				MenuChords::AddChord(s.openMenuChords, MenuChords::FromPacked(packed));
+				// An unmodified old default upgrades to the current default list.
+				if (s.openMenuChords.size() == 1 &&
+					MenuChords::SameChord(s.openMenuChords[0], MenuChords::PresetChord(MenuChords::Preset::SameHand)))
+					s.openMenuChords = MenuChords::DefaultOpenChords();
+			}
 
 			// Overlay display order (client names). Missing key keeps the default
 			// (empty = registration order).
@@ -224,9 +250,14 @@ namespace ImGuiVRHelper::Overlay
 				}
 				return r + "]";
 			};
+			std::string chordsToml = "[";
+			for (std::size_t i = 0; i < s.openMenuChords.size(); ++i)
+				chordsToml += (i ? ", " : "") + combosToToml(s.openMenuChords[i]);
+			chordsToml += "]";
 			out << "\n# Controller combos for opening / closing the active overlay.\n"
 			    << "# Packed values (device << 16 | key); rebind in-headset rather than by hand.\n"
-			    << "openMenuKeys = " << combosToToml(s.openMenuKeys) << "\n"
+			    << "# openMenuChords: any listed chord opens the menu.\n"
+			    << "openMenuChords = " << chordsToml << "\n"
 			    << "closeMenuKeys = " << combosToToml(s.closeMenuKeys) << "\n";
 
 			out << "\n# Overlay display order (client names; top = opened first).\n"

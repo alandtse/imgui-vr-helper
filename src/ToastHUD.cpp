@@ -81,7 +81,7 @@ namespace ImGuiVRHelper::ToastHUD
 	}
 
 	void RenderWelcome(ID3D11RenderTargetView* rtv, float alpha,
-		const std::vector<ImGuiVRHelperPluginAPI::InputCombo>& openKeys, bool pauseHint)
+		const MenuChords::ChordList& openChords, bool pauseHint)
 	{
 		if (!rtv)
 			return;
@@ -113,18 +113,24 @@ namespace ImGuiVRHelper::ToastHUD
 			ImGui::SetWindowFontScale(1.2f);
 			ImGui::TextUnformatted("ImGuiVRHelper v" IMGUI_VR_HELPER_VERSION_STRING " ready");
 			ImGui::TextUnformatted("Open menu:");
-			if (openKeys.empty()) {
+			if (openChords.empty()) {
 				ImGui::SameLine();
 				ImGui::TextDisabled("(unbound)");
-			} else {
-				for (std::size_t i = 0; i < openKeys.size(); ++i) {
+			}
+			for (std::size_t c = 0; c < openChords.size(); ++c) {
+				const auto& keys = openChords[c];
+				if (c != 0) {
+					ImGui::SameLine();
+					ImGui::TextDisabled("or");
+				}
+				for (std::size_t i = 0; i < keys.size(); ++i) {
 					ImGui::SameLine();
 					if (i != 0) {
 						ImGui::TextDisabled("+");
 						ImGui::SameLine();
 					}
-					ImGui::TextColored(Theme::DeviceColor(openKeys[i].GetDevice()), "%s (%s)",
-						Input::ButtonName(openKeys[i].GetKey()), Theme::DeviceName(openKeys[i].GetDevice()));
+					ImGui::TextColored(Theme::DeviceColor(keys[i].GetDevice()), "%s (%s)",
+						Input::ButtonName(keys[i].GetKey()), Theme::DeviceName(keys[i].GetDevice()));
 				}
 			}
 			if (pauseHint)
