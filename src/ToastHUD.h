@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "ImGuiVRHelperInput.h"  // InputCombo
+#include "internal/MenuChords.h"
 
 struct ID3D11RenderTargetView;
 
@@ -31,7 +32,7 @@ namespace ImGuiVRHelper::ToastHUD
 	/// the controller map), then the Shift+F4 hint. When `pauseHint` is set, also
 	/// notes the menu only opens while the game is paused. Lazily creates context.
 	void RenderWelcome(ID3D11RenderTargetView* rtv, float alpha,
-		const std::vector<ImGuiVRHelperPluginAPI::InputCombo>& openKeys, bool pauseHint);
+		const MenuChords::ChordList& openChords, bool pauseHint);
 
 	/// Destroy the context + DX11 backend. Safe if never initialized.
 	void Shutdown();

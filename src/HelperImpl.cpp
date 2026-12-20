@@ -35,16 +35,16 @@
 #include <wincodec.h>  // GUID_ContainerFormatPng
 
 #include <filesystem>
+#include <format>
 #include <random>
 
 namespace
 {
 	// on_rebind for the helper-owned open/close combos: persist the new chord to
 	// settings so a rebind survives a restart.
-	void PersistOpenMenuKeys(const ImGuiVRHelperPluginAPI::InputCombo* keys, std::size_t n, void*)
+	void PersistOpenMenuKeys(const ImGuiVRHelperPluginAPI::InputCombo*, std::size_t, void*)
 	{
-		ImGuiVRHelper::Overlay::State::GetSingleton().settings.openMenuKeys.assign(keys, keys + n);
-		ImGuiVRHelper::Overlay::SaveSettings();
+		ImGuiVRHelper::HelperImpl::GetSingleton().SyncOpenMenuSettings();
 	}
 	void PersistCloseMenuKeys(const ImGuiVRHelperPluginAPI::InputCombo* keys, std::size_t n, void*)
 	{
@@ -357,18 +357,15 @@ namespace ImGuiVRHelper
 		// Reject malformed combos rather than storing one that can never fire:
 		// an absurd key count, or a key on an input device the matcher can't
 		// read (only the VR controllers are supported — see MatchCombo).
-		constexpr std::size_t kMaxComboKeys = 8;
-		if (n > kMaxComboKeys) {
+		if (n > MenuChords::kMaxChordKeys) {
 			logs::warn("RegisterCombo(client={}): {} keys exceeds max {}; rejected",
-				client_id, n, kMaxComboKeys);
+				client_id, n, MenuChords::kMaxChordKeys);
 			return 0;
 		}
 		namespace API = ImGuiVRHelperPluginAPI;
 		for (std::size_t i = 0; i < n; ++i) {
 			const auto dev = keys[i].GetDevice();
-			if (dev != API::InputDeviceType::Primary &&
-				dev != API::InputDeviceType::Secondary &&
-				dev != API::InputDeviceType::Both) {
+			if (!MenuChords::IsControllerDevice(dev)) {
 				logs::warn("RegisterCombo(client={}): unsupported input device {}; rejected",
 					client_id, static_cast<int>(dev));
 				return 0;
@@ -401,7 +398,7 @@ namespace ImGuiVRHelper
 		// n == 0 clears the binding (unbind) — keys may be null. A non-empty
 		// rebind needs valid keys and a sane chord length. The matcher already
 		// treats an empty key set as never-fires, so a cleared combo is inert.
-		if (n > 8 || (n > 0 && !keys))
+		if (n > MenuChords::kMaxChordKeys || (n > 0 && !keys))
 			return;
 		ImGuiVRHelperPluginAPI::ComboRebindFn cb = nullptr;
 		void* user = nullptr;
@@ -524,28 +521,12 @@ namespace ImGuiVRHelper
 		}
 		// Flag identical chords (same set of device+key) so the UI can warn when
 		// two combos clash. O(n^2) but n is tiny (a handful of combos).
-		const auto sameChord = [](const std::vector<ImGuiVRHelperPluginAPI::InputCombo>& a,
-								   const std::vector<ImGuiVRHelperPluginAPI::InputCombo>& b) {
-			if (a.empty() || a.size() != b.size())
-				return false;
-			for (const auto& k : a) {
-				bool found = false;
-				for (const auto& k2 : b)
-					if (k2.GetDevice() == k.GetDevice() && k2.GetKey() == k.GetKey()) {
-						found = true;
-						break;
-					}
-				if (!found)
-					return false;
-			}
-			return true;
-		};
 		// Any two registered combos sharing a chord clash off-panel (an off-panel combo is active
 		// off the panel; a global one is active everywhere), so flag every chord match. On-panel UI
 		// buttons aren't registered combos, so they're never part of this pass.
 		for (size_t i = 0; i < out.size(); ++i)
 			for (size_t j = i + 1; j < out.size(); ++j)
-				if (sameChord(out[i].keys, out[j].keys)) {
+				if (!out[i].keys.empty() && MenuChords::SameChord(out[i].keys, out[j].keys)) {
 					out[i].conflict = true;
 					out[j].conflict = true;
 				}
@@ -899,20 +880,90 @@ namespace ImGuiVRHelper
 			n, m_self_toggle_combo);
 	}
 
-	void HelperImpl::RebindOpenMenu(const ImGuiVRHelperPluginAPI::InputCombo* keys, std::size_t n)
+	void HelperImpl::RegisterOpenMenuCombos()
+	{
+		if (m_self_client_id == 0)
+			return;
+		std::vector<ImGuiVRHelperPluginAPI::ComboId> old;
+		{
+			std::scoped_lock lk{ m_mutex };
+			old.swap(m_open_menu_combos);
+			for (const auto id : old)
+				m_combos.erase(id);
+		}
+		// Labels are 1-based so the controller-map UI can tell the alternatives apart.
+		std::vector<ImGuiVRHelperPluginAPI::ComboId> fresh;
+		const auto& chords = Overlay::State::GetSingleton().settings.openMenuChords;
+		for (std::size_t i = 0; i < chords.size(); ++i) {
+			const auto label = chords.size() > 1 ? std::format("Open menu ({})", i + 1) : std::string("Open menu");
+			if (const auto id = RegisterCombo(m_self_client_id, chords[i].data(), chords[i].size(),
+					0.0f, label.c_str(), &PersistOpenMenuKeys, nullptr);
+				id != 0)
+				fresh.push_back(id);
+		}
+		logs::info("Open-menu chords registered: {}", fresh.size());
+		std::scoped_lock lk{ m_mutex };
+		m_open_menu_combos = std::move(fresh);
+	}
+
+	void HelperImpl::SetOpenMenuChord(std::size_t index,
+		const ImGuiVRHelperPluginAPI::InputCombo* keys, std::size_t n)
 	{
 		if (!keys || n == 0 || m_self_client_id == 0)
 			return;
+		if (!MenuChords::ReplaceChord(Overlay::State::GetSingleton().settings.openMenuChords, index,
+				MenuChords::Chord(keys, keys + n))) {
+			logs::info("SetOpenMenuChord({}): rejected (stale index, empty or duplicate)", index);
+			return;
+		}
+		RegisterOpenMenuCombos();
+		Overlay::SaveSettings();
+		logs::info("Open-menu chord {} set to {} keys", index, n);
+	}
+
+	void HelperImpl::AddOpenMenuChord(const ImGuiVRHelperPluginAPI::InputCombo* keys, std::size_t n)
+	{
+		if (!keys || n == 0 || m_self_client_id == 0)
+			return;
+		if (!MenuChords::AddChord(Overlay::State::GetSingleton().settings.openMenuChords,
+				MenuChords::Chord(keys, keys + n))) {
+			logs::info("AddOpenMenuChord: rejected (empty, duplicate or list full)");
+			return;
+		}
+		RegisterOpenMenuCombos();
+		Overlay::SaveSettings();
+		logs::info("Open-menu chord added ({} keys)", n);
+	}
+
+	void HelperImpl::AddOpenMenuPreset(MenuChords::Preset preset)
+	{
+		const auto chord = MenuChords::PresetChord(preset);
+		AddOpenMenuChord(chord.data(), chord.size());
+	}
+
+	void HelperImpl::RemoveOpenMenuChord(std::size_t index)
+	{
+		if (m_self_client_id == 0)
+			return;
+		if (!MenuChords::RemoveChord(Overlay::State::GetSingleton().settings.openMenuChords, index))
+			return;
+		RegisterOpenMenuCombos();
+		Overlay::SaveSettings();
+		logs::info("Open-menu chord {} removed", index);
+	}
+
+	void HelperImpl::SyncOpenMenuSettings()
+	{
+		MenuChords::ChordList chords;
 		{
 			std::scoped_lock lk{ m_mutex };
-			m_combos.erase(m_open_menu_combo);
+			for (const auto id : m_open_menu_combos) {
+				if (const auto it = m_combos.find(id); it != m_combos.end() && !it->second.keys.empty())
+					chords.push_back(it->second.keys);
+			}
 		}
-		// Re-register (resets the matcher's was_matched state) keeping the persist
-		// callback, then mirror into Settings — RegisterCombo doesn't fire on_rebind.
-		m_open_menu_combo = RegisterCombo(m_self_client_id, keys, n, 3.0f, "Open menu", PersistOpenMenuKeys, nullptr);
-		Overlay::State::GetSingleton().settings.openMenuKeys.assign(keys, keys + n);
+		Overlay::State::GetSingleton().settings.openMenuChords = std::move(chords);
 		Overlay::SaveSettings();
-		logs::info("Rebound open-menu combo to {} keys (combo_id={})", n, m_open_menu_combo);
 	}
 
 	void HelperImpl::RebindCloseMenu(const ImGuiVRHelperPluginAPI::InputCombo* keys, std::size_t n)
@@ -990,9 +1041,7 @@ namespace ImGuiVRHelper
 		// from settings; rebinds persist via their on_rebind.
 		{
 			const auto& s = Overlay::State::GetSingleton().settings;
-			if (!s.openMenuKeys.empty())
-				m_open_menu_combo = RegisterCombo(m_self_client_id, s.openMenuKeys.data(),
-					s.openMenuKeys.size(), 0.0f, "Open menu", &PersistOpenMenuKeys, nullptr);
+			RegisterOpenMenuCombos();
 			if (!s.closeMenuKeys.empty())
 				m_close_menu_combo = RegisterCombo(m_self_client_id, s.closeMenuKeys.data(),
 					s.closeMenuKeys.size(), 0.0f, "Close menu", &PersistCloseMenuKeys, nullptr);
@@ -1284,7 +1333,16 @@ namespace ImGuiVRHelper
 		// overlay) when nothing is up — pause-gated like the toggle; close
 		// releases focus. Switching between open overlays is the cycle shortcut's
 		// job, so open is a no-op while one is already focused.
-		if (m_open_menu_combo != 0 && ComboFired(m_open_menu_combo)) {
+		// Drain every chord's latch (no short-circuit) so none stays stale.
+		std::vector<ImGuiVRHelperPluginAPI::ComboId> openIds;
+		{
+			std::scoped_lock lk{ m_mutex };
+			openIds = m_open_menu_combos;
+		}
+		bool openFired = false;
+		for (const auto id : openIds)
+			openFired |= ComboFired(id);
+		if (openFired) {
 			if (m_focused_client == 0 && OverlayOpenAllowed(0)) {
 				if (const uint32_t target = PickOpenTarget(); target != 0) {
 					RequestFocus(target);
@@ -1886,7 +1944,7 @@ namespace ImGuiVRHelper
 						// Color-coded per-controller open combo so the banner shows
 						// exactly how to open the menu (like CS's welcome did), plus
 						// the pause-to-open hint when that gate is on.
-						ToastHUD::RenderWelcome(handle.rtv, alpha, overlayState.settings.openMenuKeys,
+						ToastHUD::RenderWelcome(handle.rtv, alpha, overlayState.settings.openMenuChords,
 							overlayState.settings.onlyOpenWhilePaused);
 					} else {
 						ClearRtvTransparent(handle.rtv);

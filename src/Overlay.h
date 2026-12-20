@@ -19,6 +19,7 @@
 
 #include "ImGuiVRHelperInput.h"  // InputDeviceType
 #include "internal/DiagnosticsKey.h"
+#include "internal/MenuChords.h"
 #include "internal/OverlayPlacement.h"
 
 namespace ImGuiVRHelper::Overlay
@@ -199,16 +200,15 @@ namespace ImGuiVRHelper::Overlay
 		/// overlays). Auto-dismisses after ~30s or when you enter the game.
 		bool showWelcome = true;
 
-		/// Controller combos the helper owns for opening / closing the active
-		/// overlay. Open focuses the last-opened overlay (or the first mod
-		/// overlay on a cold start); close releases focus. Defaults match
-		/// Community Shaders' original VR menu binds so muscle memory carries
-		/// over. Rebindable from the controller map; persisted as packed values.
+		/// Controller chords the helper owns for opening the active overlay. ANY
+		/// chord in the list opens it (focusing the last-opened overlay, or the
+		/// first mod overlay on a cold start). The defaults are Community Shaders'
+		/// original VR menu bind (A/X + B/Y on the secondary hand) and its
+		/// split-hands variant. Persisted as packed values.
 		/// OpenVR key codes: X/A = 7, B/Y = 1, grip = 2.
-		std::vector<ImGuiVRHelperPluginAPI::InputCombo> openMenuKeys = {
-			ImGuiVRHelperPluginAPI::InputCombo::Secondary(7),
-			ImGuiVRHelperPluginAPI::InputCombo::Secondary(1),
-		};
+		MenuChords::ChordList openMenuChords = MenuChords::DefaultOpenChords();
+
+		/// Controller combo for closing the active overlay (releases focus).
 		std::vector<ImGuiVRHelperPluginAPI::InputCombo> closeMenuKeys = {
 			ImGuiVRHelperPluginAPI::InputCombo::Both(2),
 		};
