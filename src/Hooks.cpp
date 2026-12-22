@@ -378,7 +378,8 @@ namespace ImGuiVRHelper::Hooks
 
 				// Pump the VR keyboard on the input thread — IVROverlay calls must
 				// not run on the render thread (the vrclient "device busy" race).
-				VRKeyboard::Tick();
+				if (!RuntimeOverlay::SubmitOwnsOverlayCalls())
+					VRKeyboard::Tick();
 
 				// Synthetic devbench-injected buttons land here — same thread and
 				// same state as real events, ahead of this tick's frame build.

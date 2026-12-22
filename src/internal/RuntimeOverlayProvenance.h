@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <cwchar>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,6 +28,7 @@ namespace ImGuiVRHelper::RuntimeOverlay::Provenance
 		Unknown,
 		SteamVR,
 		OpenComposite,
+		OpenCompositeUnverified,
 		Proxy,
 	};
 
@@ -195,6 +197,81 @@ namespace ImGuiVRHelper::RuntimeOverlay::Provenance
 		               modulePath.find(L"opencomposite") != std::wstring::npos ?
 		           Runtime::OpenComposite :
 		           Runtime::Unknown;
+	}
+
+	/// Exports of the module that implements the clean IVROverlay vtable.
+	struct RuntimeExports
+	{
+		/// A complete OpenVR runtime, as opposed to Valve's openvr_api.dll loader.
+		bool clientCoreFactory = false;
+		/// OpenComposite Unleashed, which may be installed as vrclient_x64.dll.
+		bool openCompositeUnleashed = false;
+	};
+
+	inline RuntimeExports ReadRuntimeExports(HMODULE module)
+	{
+		RuntimeExports exports;
+		if (!module)
+			return exports;
+		const auto has = [module](const char* name) {
+			return GetProcAddress(module, name) != nullptr;
+		};
+		exports.clientCoreFactory = has("VRClientCoreFactory");
+		exports.openCompositeUnleashed = has("OCU_CombatHaptic") ||
+		                                 has("OCU_DebugLoggingEnabled") ||
+		                                 has("OCU_GetEffectFoveationV1");
+		return exports;
+	}
+
+	/// Classifies the overlay implementation by what it is before where it is, so
+	/// OpenComposite Unleashed is never taken for SteamVR by its file name.
+	inline Runtime ClassifyOverlayOwner(const std::wstring& modulePath,
+		const std::vector<std::wstring>& runtimeRoots, const std::wstring& gameDirectory,
+		const ModuleIdentity& identity, const RuntimeExports& exports)
+	{
+		if (exports.openCompositeUnleashed)
+			return Runtime::OpenComposite;
+		const auto runtime =
+			ClassifyRuntimeModule(modulePath, runtimeRoots, gameDirectory, identity);
+		if (runtime == Runtime::OpenComposite && !exports.clientCoreFactory)
+			return Runtime::OpenCompositeUnverified;
+		return runtime;
+	}
+
+	inline constexpr std::string_view kEnableLayersOption = "enableLayers";
+
+	/// Reads the last enableLayers assignment from an opencomposite.ini document.
+	/// With it off, OpenComposite accepts overlay textures without showing them.
+	inline std::optional<bool> ReadEnableLayers(std::string_view ini)
+	{
+		constexpr std::string_view kBlank = " \t\r";
+		const auto trim = [kBlank](std::string_view text) {
+			const auto first = text.find_first_not_of(kBlank);
+			if (first == std::string_view::npos)
+				return std::string_view{};
+			return text.substr(first, text.find_last_not_of(kBlank) - first + 1);
+		};
+
+		std::optional<bool> enabled;
+		while (!ini.empty()) {
+			const auto end = ini.find('\n');
+			const auto line = ini.substr(0, end);
+			ini = end == std::string_view::npos ? std::string_view{} : ini.substr(end + 1);
+
+			const auto separator = line.find_first_of("=:");
+			if (separator == std::string_view::npos ||
+				trim(line.substr(0, separator)) != kEnableLayersOption) {
+				continue;
+			}
+			const auto value = line.substr(separator + 1);
+			std::string word(trim(value.substr(0, value.find(';'))));
+			for (auto& c : word) {
+				if (c >= 'A' && c <= 'Z')
+					c = static_cast<char>(c - 'A' + 'a');
+			}
+			enabled = word == "true" || word == "on" || word == "enabled";
+		}
+		return enabled;
 	}
 
 	/// Extracts the runtime roots from an openvrpaths.vrpath document. A malformed

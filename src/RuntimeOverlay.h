@@ -16,6 +16,10 @@ namespace ImGuiVRHelper::RuntimeOverlay
 	/// every IVROverlay call and cleanup; ticks from other threads are refused.
 	void SubmitTick(vr::EVREye eye);
 
+	/// True once a runtime whose overlay calls are not thread-safe is hosting; every
+	/// other IVROverlay user in the helper must then run on the Submit thread too.
+	bool SubmitOwnsOverlayCalls();
+
 	/// Requests a fault from any thread; the owner consumes it on its next tick.
 	void ReportFault(const char* reason);
 

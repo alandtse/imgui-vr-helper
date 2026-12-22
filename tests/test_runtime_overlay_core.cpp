@@ -464,7 +464,8 @@ TEST_CASE("Unsupported backends never touch the runtime", "[runtime-overlay]")
 		const char* status;
 	};
 	const Case cases[] = {
-		{ Backend::OpenComposite, kStatusOpenComposite },
+		{ Backend::OpenCompositeUnverified, kStatusOpenCompositeUnverified },
+		{ Backend::OpenCompositeLayersOff, kStatusOpenCompositeLayersOff },
 		{ Backend::Proxy, kStatusProxy },
 		{ Backend::Headless, kStatusHeadless },
 		{ Backend::RenderDoc, kStatusRenderDoc },
@@ -1010,6 +1011,55 @@ TEST_CASE("Clean runtime provenance requires the stock location and Valve identi
 	CHECK(ClassifyRuntimeModule(L"", roots, game, valve) == Runtime::Unknown);
 }
 
+TEST_CASE("OpenComposite is identified by its exports, not its file name", "[runtime-overlay]")
+{
+	using namespace ImGuiVRHelper::RuntimeOverlay::Provenance;
+	const std::vector<std::wstring> roots = { L"C:\\SteamVR" };
+	const std::wstring game = L"D:\\SkyrimVR\\";
+	const std::wstring inGame = L"D:\\SkyrimVR\\openvr_api.dll";
+	const std::wstring stock = L"C:\\SteamVR\\bin\\vrclient_x64.dll";
+	const ModuleIdentity valve{ true, L"Valve Corporation", L"VR Client" };
+	const RuntimeExports none{};
+	const RuntimeExports runtime{ true, false };
+	const RuntimeExports unleashed{ true, true };
+
+	CHECK(ClassifyOverlayOwner(inGame, roots, game, {}, unleashed) == Runtime::OpenComposite);
+	CHECK(ClassifyOverlayOwner(inGame, roots, game, {}, runtime) == Runtime::OpenComposite);
+	CHECK(ClassifyOverlayOwner(inGame, roots, game, {}, none) ==
+		  Runtime::OpenCompositeUnverified);
+
+	CHECK(ClassifyOverlayOwner(stock, roots, game, valve, runtime) == Runtime::SteamVR);
+	CHECK(ClassifyOverlayOwner(stock, roots, game, valve, unleashed) == Runtime::OpenComposite);
+	CHECK(ClassifyOverlayOwner(L"D:\\SkyrimVR\\vrclient_x64.dll", roots, game, {}, unleashed) ==
+		  Runtime::OpenComposite);
+	CHECK(ClassifyOverlayOwner(L"D:\\SkyrimVR\\wrapper.dll", roots, game, {}, runtime) ==
+		  Runtime::Proxy);
+}
+
+TEST_CASE("Runtime exports are read from the loaded module", "[runtime-overlay]")
+{
+	using namespace ImGuiVRHelper::RuntimeOverlay::Provenance;
+	const auto exports = ReadRuntimeExports(GetModuleHandleW(L"kernel32.dll"));
+	CHECK_FALSE(exports.clientCoreFactory);
+	CHECK_FALSE(exports.openCompositeUnleashed);
+	CHECK_FALSE(ReadRuntimeExports(nullptr).clientCoreFactory);
+}
+
+TEST_CASE("The OpenComposite layer option is read as OpenComposite reads it",
+	"[runtime-overlay]")
+{
+	using namespace ImGuiVRHelper::RuntimeOverlay::Provenance;
+	CHECK_FALSE(ReadEnableLayers("").has_value());
+	CHECK_FALSE(ReadEnableLayers("supersampleRatio=1.0\n").has_value());
+	CHECK_FALSE(ReadEnableLayers("; enableLayers=false\n#enableLayers=false").has_value());
+	CHECK(ReadEnableLayers("[general]\r\nenableLayers = On ; note\r\n") == true);
+	CHECK(ReadEnableLayers("enableLayers: enabled") == true);
+	CHECK(ReadEnableLayers("enableLayers=false") == false);
+	CHECK(ReadEnableLayers("enableLayers=DISABLED\r\n") == false);
+	CHECK(ReadEnableLayers("enableLayers=false\nenableLayers=true\n") == true);
+	CHECK(ReadEnableLayers("enableLayers=") == false);
+}
+
 TEST_CASE("Win32 version metadata is read for runtime identity", "[runtime-overlay]")
 {
 	using namespace ImGuiVRHelper::RuntimeOverlay::Provenance;
@@ -1364,4 +1414,87 @@ TEST_CASE("The frame source is told only after every anchor accepted the texture
 	h.api.fail = nullptr;
 	h.Tick(both);
 	CHECK(h.source.appliedCalls == 1);
+}
+
+TEST_CASE("OpenComposite hosts the menu after confirming it", "[runtime-overlay]")
+{
+	Harness h;
+	auto in = SteamInput();
+	in.backend = Backend::OpenComposite;
+	h.Tick(in);
+	CHECK_FALSE(h.host.Hosting());
+	h.Tick(in);
+	CHECK(h.host.Hosting());
+	CHECK(h.host.StatusText() == std::string(kStatusActive));
+}
+
+TEST_CASE("A key still being destroyed is waited for without latching off",
+	"[runtime-overlay]")
+{
+	Harness h;
+	auto in = SteamInput();
+	in.backend = Backend::OpenComposite;
+	Activate(h, in);
+
+	// The runtime destroys the overlay only when it next submits a frame.
+	bool keyHeld = false;
+	h.api.fail = [&](const std::string& op, std::uint64_t) {
+		if (op == "DestroyOverlay")
+			keyHeld = true;
+		return op == "CreateOverlay" && keyHeld ? kOverlayKeyInUse : 0;
+	};
+	h.source.deviceChanged = true;
+	h.Tick(in);
+	h.source.deviceChanged = false;
+	for (int i = 0; i < kMaxApplyFailures * 4; ++i) {
+		h.Tick(in);
+		CHECK_FALSE(h.host.Hosting());
+		CHECK(h.host.StatusText() == std::string(kStatusKeyRelease));
+	}
+
+	keyHeld = false;
+	h.Tick(in);
+	h.Tick(in);
+	CHECK(h.host.Hosting());
+}
+
+TEST_CASE("A key that is never released reaches the fault latch", "[runtime-overlay]")
+{
+	Harness h;
+	const auto in = SteamInput();
+	h.api.fail = [](const std::string& op, std::uint64_t) {
+		return op == "CreateOverlay" ? kOverlayKeyInUse : 0;
+	};
+	for (int i = 0; i < kMaxKeyReleaseTicks; ++i)
+		h.Tick(in);
+	CHECK(h.host.StatusText() == std::string(kStatusKeyRelease));
+	for (int i = 0; i < kMaxApplyFailures; ++i)
+		h.Tick(in);
+	CHECK(h.host.StatusText() == std::string(kStatusFaulted));
+	CHECK_FALSE(h.host.Hosting());
+}
+
+TEST_CASE("An inactive session releases the layer and never writes to it",
+	"[runtime-overlay]")
+{
+	Harness h;
+	auto in = SteamInput();
+	in.backend = Backend::OpenComposite;
+	Activate(h, in);
+	const auto written = h.api.Count("SetOverlayTexture");
+
+	in.sessionReady = false;
+	for (int i = 0; i < 3; ++i) {
+		h.Tick(in);
+		CHECK_FALSE(h.host.Hosting());
+		CHECK(h.host.StatusText() == std::string(kStatusSessionInactive));
+	}
+	CHECK(h.api.Count("SetOverlayTexture") == written);
+	CHECK(h.api.Count("DestroyOverlay") == 1);
+
+	in.sessionReady = true;
+	h.Tick(in);
+	h.Tick(in);
+	CHECK(h.host.Hosting());
+	CHECK(h.api.Count("CreateOverlay") == 2);
 }

@@ -390,7 +390,7 @@ namespace ImGuiVRHelperPluginAPI
 				// InputText in InputTextState (imgui_internal.h). The cooldown after a
 				// dismiss keeps the OK-trigger release (and its wand click) from
 				// re-opening the keyboard on the same field a frame later.
-				if (io.WantTextInput && m_kbDismissCooldown == 0) {
+				if (io.WantTextInput && m_kbDismissCooldown == 0 && m_helper->IsOverlayVisible()) {
 					std::string seed;
 					if (ImGuiContext* g = ImGui::GetCurrentContext();
 						g && g->InputTextState.ID != 0 && g->InputTextState.ID == g->ActiveId) {
