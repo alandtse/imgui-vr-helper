@@ -10,6 +10,7 @@
 #include "InSceneOverlay.h"
 #include "Overlay.h"
 #include "OverlayTinter.h"
+#include "internal/D3D11StateGuard.h"
 #include "internal/RuntimeOverlayCore.h"
 #include "internal/RuntimeOverlayProvenance.h"
 #include "internal/VRUtils.h"
@@ -466,6 +467,11 @@ namespace ImGuiVRHelper::RuntimeOverlay
 
 		Backend DetectBackend()
 		{
+			if (Util::D3D11StateGuard::RenderDocLoaded()) {
+				logs::info("RuntimeOverlay: RenderDoc is loaded; staying in-scene");
+				return Backend::RenderDoc;
+			}
+
 			Util::OpenVRContext ctx;
 			if (!ctx.IsValid())
 				return Backend::Unknown;

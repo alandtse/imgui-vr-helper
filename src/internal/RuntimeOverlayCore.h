@@ -22,6 +22,7 @@ namespace ImGuiVRHelper::RuntimeOverlay::Core
 		OpenCompositeLayersOff,
 		Proxy,
 		Headless,
+		RenderDoc,
 		Unsupported,
 	};
 
@@ -141,6 +142,7 @@ namespace ImGuiVRHelper::RuntimeOverlay::Core
 		"in-scene (unrecognized OpenComposite build)";
 	inline constexpr const char* kStatusOpenCompositeLayersOff =
 		"in-scene (enableLayers is off in opencomposite.ini)";
+	inline constexpr const char* kStatusRenderDoc = "in-scene (RenderDoc is loaded)";
 	inline constexpr const char* kStatusProxy =
 		"in-scene (the overlay interface is a proxy; no verified runtime implementation)";
 	inline constexpr const char* kStatusNoInterface =
@@ -496,6 +498,8 @@ namespace ImGuiVRHelper::RuntimeOverlay::Core
 			return "Proxy";
 		case Backend::Headless:
 			return "Headless";
+		case Backend::RenderDoc:
+			return "RenderDoc";
 		case Backend::Unsupported:
 			return "Unsupported";
 		case Backend::Unknown:
@@ -745,6 +749,9 @@ namespace ImGuiVRHelper::RuntimeOverlay::Core
 			return;
 		case Backend::Proxy:
 			StandDown(kStatusProxy);
+			return;
+		case Backend::RenderDoc:
+			StandDown(kStatusRenderDoc);
 			return;
 		case Backend::Unsupported:
 			StandDown(kStatusNoInterface);

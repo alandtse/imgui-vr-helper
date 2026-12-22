@@ -468,6 +468,7 @@ TEST_CASE("Unsupported backends never touch the runtime", "[runtime-overlay]")
 		{ Backend::OpenCompositeLayersOff, kStatusOpenCompositeLayersOff },
 		{ Backend::Proxy, kStatusProxy },
 		{ Backend::Headless, kStatusHeadless },
+		{ Backend::RenderDoc, kStatusRenderDoc },
 		{ Backend::Unsupported, kStatusNoInterface },
 		{ Backend::Unknown, kStatusUnknownBackend },
 	};
