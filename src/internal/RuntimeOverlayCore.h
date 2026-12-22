@@ -18,6 +18,8 @@ namespace ImGuiVRHelper::RuntimeOverlay::Core
 		Unknown,
 		SteamVR,
 		OpenComposite,
+		OpenCompositeUnverified,
+		OpenCompositeLayersOff,
 		Proxy,
 		Headless,
 		Unsupported,
@@ -46,6 +48,9 @@ namespace ImGuiVRHelper::RuntimeOverlay::Core
 
 	constexpr int kConfirmFrames = 2;
 	constexpr int kMaxApplyFailures = 3;
+	constexpr int kOverlayKeyInUse = 17;  // vr::VROverlayError_KeyInUse
+	/// Ticks to wait for a runtime that destroys overlays asynchronously.
+	constexpr int kMaxKeyReleaseTicks = 600;
 	constexpr int kDetectRetryTicks = 60;
 	constexpr int kMaxDetectAttempts = 10;
 
@@ -128,8 +133,14 @@ namespace ImGuiVRHelper::RuntimeOverlay::Core
 	inline constexpr const char* kStatusFaulted =
 		"in-scene (native overlay faulted; toggle the setting to retry)";
 	inline constexpr const char* kStatusHeadless = "in-scene (headless VR driver)";
-	inline constexpr const char* kStatusOpenComposite =
-		"in-scene (OpenComposite: no verified overlay presentation capability)";
+	inline constexpr const char* kStatusKeyRelease =
+		"in-scene (waiting for the runtime to release the previous menu layer)";
+	inline constexpr const char* kStatusSessionInactive =
+		"in-scene (the headset session is not active)";
+	inline constexpr const char* kStatusOpenCompositeUnverified =
+		"in-scene (unrecognized OpenComposite build)";
+	inline constexpr const char* kStatusOpenCompositeLayersOff =
+		"in-scene (enableLayers is off in opencomposite.ini)";
 	inline constexpr const char* kStatusProxy =
 		"in-scene (the overlay interface is a proxy; no verified runtime implementation)";
 	inline constexpr const char* kStatusNoInterface =
@@ -235,6 +246,7 @@ namespace ImGuiVRHelper::RuntimeOverlay::Core
 		bool renderPathDisabled = false;
 		bool presentProducerEstablished = false;
 		bool presentProducerMatches = false;
+		bool sessionReady = true;
 		Backend backend = Backend::Unknown;
 		std::uint32_t focusedClient = 0;
 		std::uint64_t configGeneration = 0;
@@ -476,6 +488,10 @@ namespace ImGuiVRHelper::RuntimeOverlay::Core
 			return "SteamVR";
 		case Backend::OpenComposite:
 			return "OpenComposite";
+		case Backend::OpenCompositeUnverified:
+			return "OpenComposite (unrecognized)";
+		case Backend::OpenCompositeLayersOff:
+			return "OpenComposite (layers off)";
 		case Backend::Proxy:
 			return "Proxy";
 		case Backend::Headless:
@@ -628,6 +644,7 @@ namespace ImGuiVRHelper::RuntimeOverlay::Core
 		bool offObserved_ = false;
 		int confirmStreak_ = 0;
 		int applyFailures_ = 0;
+		int keyReleaseTicks_ = 0;
 
 		FrameIdentity pending_{};
 		FrameIdentity token_{};
@@ -715,12 +732,16 @@ namespace ImGuiVRHelper::RuntimeOverlay::Core
 
 		switch (in.backend) {
 		case Backend::SteamVR:
+		case Backend::OpenComposite:
 			break;
 		case Backend::Headless:
 			StandDown(kStatusHeadless);
 			return;
-		case Backend::OpenComposite:
-			StandDown(kStatusOpenComposite);
+		case Backend::OpenCompositeUnverified:
+			StandDown(kStatusOpenCompositeUnverified);
+			return;
+		case Backend::OpenCompositeLayersOff:
+			StandDown(kStatusOpenCompositeLayersOff);
 			return;
 		case Backend::Proxy:
 			StandDown(kStatusProxy);
@@ -735,6 +756,16 @@ namespace ImGuiVRHelper::RuntimeOverlay::Core
 
 		if (!api_.Available()) {
 			StandDown(kStatusNoInterface);
+			return;
+		}
+
+		// A replaced session leaves the old layer unusable, so release it here.
+		if (!in.sessionReady) {
+			ResetActivationState();
+			if (RunCleanup())
+				SetState(State::Requesting, kStatusSessionInactive);
+			else
+				SetState(State::CleaningUp, kStatusCleanupIncomplete);
 			return;
 		}
 
@@ -857,7 +888,11 @@ namespace ImGuiVRHelper::RuntimeOverlay::Core
 				if (const int err = api_.CreateOverlay(kOverlayKeys[i], kOverlayName,
 						slot.handle);
 					err != 0) {
-					Failure(Describe("CreateOverlay", err));
+					slot.handle = kInvalidHandle;
+					if (err == kOverlayKeyInUse && ++keyReleaseTicks_ <= kMaxKeyReleaseTicks)
+						HideForRetry(kStatusKeyRelease);
+					else
+						Failure(Describe("CreateOverlay", err));
 					return false;
 				}
 			}
@@ -890,6 +925,7 @@ namespace ImGuiVRHelper::RuntimeOverlay::Core
 				return false;
 			}
 		}
+		keyReleaseTicks_ = 0;
 		source_.Applied();
 		return true;
 	}
@@ -1069,6 +1105,7 @@ namespace ImGuiVRHelper::RuntimeOverlay::Core
 	{
 		faulted_ = false;
 		applyFailures_ = 0;
+		keyReleaseTicks_ = 0;
 	}
 
 	inline bool Host::HasHandles() const

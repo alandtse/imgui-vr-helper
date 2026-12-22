@@ -69,13 +69,16 @@ namespace ImGuiVRHelper::RuntimeOverlay
 		{
 			static constexpr int kUnavailable = vr::VROverlayError_UnknownOverlay;
 
-			void Refresh()
+			void Refresh(Backend backend)
 			{
 				const Util::OpenVRContext ctx{};
 				openvr_ = ctx.openvr;
 				system_ = ctx.system;
 				overlay_ = ctx.overlay;
 				textureOverlay_ = RE::BSOpenVR::GetCleanIVROverlay();
+				openComposite_ = backend == Backend::OpenComposite;
+				if (openComposite_)
+					overlay_ = textureOverlay_;
 				authorized_ = true;
 			}
 
@@ -121,6 +124,10 @@ namespace ImGuiVRHelper::RuntimeOverlay
 
 			int ClearOverlayTexture(std::uint64_t handle) override
 			{
+				// OpenComposite frees the OpenXR swapchain here at once, while its
+				// DestroyOverlay defers that to the thread that submits frames.
+				if (openComposite_)
+					return vr::VROverlayError_None;
 				return overlay_ ? static_cast<int>(overlay_->ClearOverlayTexture(handle)) : kUnavailable;
 			}
 
@@ -162,6 +169,7 @@ namespace ImGuiVRHelper::RuntimeOverlay
 			vr::IVRSystem* system_ = nullptr;
 			vr::IVROverlay* overlay_ = nullptr;
 			vr::IVROverlay* textureOverlay_ = nullptr;
+			bool openComposite_ = false;
 			bool authorized_ = false;
 		};
 
@@ -290,6 +298,7 @@ namespace ImGuiVRHelper::RuntimeOverlay
 		std::atomic<std::uint64_t> g_lastOwnerPresentTick{ 0 };
 		std::atomic<std::uint64_t> g_presentTicks{ 0 };
 		std::atomic<bool> g_stalled{ false };
+		std::atomic<bool> g_submitOwnsOverlayCalls{ false };
 		std::atomic<bool> g_stallLogged{ false };
 
 		Core::DetectionBudget g_detection;
@@ -312,15 +321,28 @@ namespace ImGuiVRHelper::RuntimeOverlay
 		bool g_placementValid = false;
 		std::uint64_t g_configGeneration = 0;
 
-		std::wstring ModulePathFor(const void* address)
+		HMODULE ModuleFor(const void* address)
 		{
 			HMODULE module = nullptr;
 			if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
 										GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-					reinterpret_cast<LPCWSTR>(address), &module) ||
-				!module) {
-				return {};
+					reinterpret_cast<LPCWSTR>(address), &module)) {
+				return nullptr;
 			}
+			return module;
+		}
+
+		HMODULE CleanOverlayModule()
+		{
+			auto* clean = RE::BSOpenVR::GetCleanIVROverlay();
+			void** vtable = clean ? *reinterpret_cast<void***>(clean) : nullptr;
+			return vtable && vtable[0] ? ModuleFor(vtable[0]) : nullptr;
+		}
+
+		std::wstring ModulePath(HMODULE module)
+		{
+			if (!module)
+				return {};
 			wchar_t path[MAX_PATH]{};
 			const DWORD length = GetModuleFileNameW(module, path, MAX_PATH);
 			return length ? std::wstring(path, length) : std::wstring{};
@@ -374,27 +396,72 @@ namespace ImGuiVRHelper::RuntimeOverlay
 			return roots;
 		}
 
+		/// Reads the option where OpenComposite does, in its order: later files win.
+		bool OpenCompositeLayersEnabled(const std::wstring& modulePath)
+		{
+			const auto slash = modulePath.find_last_of(L"\\/");
+			const std::wstring files[] = {
+				(slash == std::wstring::npos ? std::wstring{} : modulePath.substr(0, slash + 1)) +
+					L"opencomposite.ini",
+				L"opencomposite.ini",
+				L"opencomposite_ext.ini",
+			};
+			bool enabled = true;
+			for (const auto& file : files) {
+				std::ifstream stream(file, std::ios::binary);
+				const std::string text((std::istreambuf_iterator<char>(stream)),
+					std::istreambuf_iterator<char>());
+				enabled = Provenance::ReadEnableLayers(text).value_or(enabled);
+			}
+			return enabled;
+		}
+
 		Backend ClassifyCleanOverlay()
 		{
-			auto* clean = RE::BSOpenVR::GetCleanIVROverlay();
-			if (!clean)
+			if (!RE::BSOpenVR::GetCleanIVROverlay())
 				return Backend::Proxy;
-			void** vtable = *reinterpret_cast<void***>(clean);
-			if (!vtable || !vtable[0])
+			const auto module = CleanOverlayModule();
+			if (!module)
 				return Backend::Unknown;
-			const auto module = ModulePathFor(vtable[0]);
-			const auto identity = Provenance::ReadModuleIdentity(module);
-			switch (Provenance::ClassifyRuntimeModule(module, InstalledRuntimeRoots(),
-				GameDirectory(), identity)) {
+			const auto path = ModulePath(module);
+			switch (Provenance::ClassifyOverlayOwner(path, InstalledRuntimeRoots(),
+				GameDirectory(), Provenance::ReadModuleIdentity(path),
+				Provenance::ReadRuntimeExports(module))) {
 			case Provenance::Runtime::SteamVR:
 				return Backend::SteamVR;
 			case Provenance::Runtime::OpenComposite:
-				return Backend::OpenComposite;
+				return OpenCompositeLayersEnabled(path) ? Backend::OpenComposite :
+				                                          Backend::OpenCompositeLayersOff;
+			case Provenance::Runtime::OpenCompositeUnverified:
+				return Backend::OpenCompositeUnverified;
 			case Provenance::Runtime::Proxy:
 				return Backend::Proxy;
 			default:
 				return Backend::Unknown;
 			}
+		}
+
+		/// OpenComposite aborts the process if a layer is written while its OpenXR
+		/// session is stopped; it reports input as available only while it runs.
+		bool OpenCompositeSessionReady()
+		{
+			static vr::IVRSystem* const system = []() -> vr::IVRSystem* {
+				const auto module = CleanOverlayModule();
+				const auto getInterface = module ?
+				                              reinterpret_cast<decltype(&vr::VR_GetGenericInterface)>(
+												  GetProcAddress(module, "VR_GetGenericInterface")) :
+				                              nullptr;
+				vr::EVRInitError error = vr::VRInitError_None;
+				auto* found = getInterface ? getInterface(vr::IVRSystem_Version, &error) : nullptr;
+				if (!found || error != vr::VRInitError_None) {
+					logs::warn(
+						"RuntimeOverlay: OpenComposite does not report its session state; "
+						"staying in-scene");
+					return nullptr;
+				}
+				return static_cast<vr::IVRSystem*>(found);
+			}();
+			return system && system->IsInputAvailable();
 		}
 
 		Backend DetectBackend()
@@ -432,8 +499,18 @@ namespace ImGuiVRHelper::RuntimeOverlay
 				break;
 			case Backend::OpenComposite:
 				logs::info(
-					"RuntimeOverlay: OpenComposite has no verified overlay presentation "
-					"capability; staying in-scene");
+					"RuntimeOverlay: OpenComposite runtime implementation identified; "
+					"hosting the menu layer");
+				break;
+			case Backend::OpenCompositeUnverified:
+				logs::info(
+					"RuntimeOverlay: this OpenComposite build does not identify itself as "
+					"a complete runtime; staying in-scene");
+				break;
+			case Backend::OpenCompositeLayersOff:
+				logs::warn(
+					"RuntimeOverlay: enableLayers is off in opencomposite.ini, so overlays "
+					"would not be shown; staying in-scene");
 				break;
 			case Backend::Proxy:
 				logs::info(
@@ -568,6 +645,10 @@ namespace ImGuiVRHelper::RuntimeOverlay
 
 			if (in.requested) {
 				in.backend = ResolveBackend();
+				if (in.backend == Backend::OpenComposite) {
+					g_submitOwnsOverlayCalls.store(true, std::memory_order_release);
+					in.sessionReady = OpenCompositeSessionReady();
+				}
 				const std::uint32_t focused = HelperImpl::GetSingleton().GetFocusedClientId();
 				in.focusedClient = focused;
 				UpdateConfigGeneration(s);
@@ -582,7 +663,7 @@ namespace ImGuiVRHelper::RuntimeOverlay
 			}
 
 			if (in.requested || host.NeedsRuntime())
-				g_api.Refresh();
+				g_api.Refresh(g_detection.Cached());
 			host.OwnerTick(in);
 		}
 	}
@@ -643,6 +724,11 @@ namespace ImGuiVRHelper::RuntimeOverlay
 		work.needsOwnerWork = [&] { return host.NeedsOwnerWork(); };
 		work.run = [&] { RunOwnedTick(host, requested); };
 		Core::RunOwnerTick(ownership, work);
+	}
+
+	bool SubmitOwnsOverlayCalls()
+	{
+		return g_submitOwnsOverlayCalls.load(std::memory_order_acquire);
 	}
 
 	void ReportFault(const char* reason)
