@@ -3,6 +3,7 @@
 
 #include "pch.h"
 
+#include "HelperImpl.h"
 #include "VRKeyboard.h"
 
 #include <RE/B/BSOpenVR.h>
@@ -169,6 +170,7 @@ namespace ImGuiVRHelper::VRKeyboard
 			seedPending = g_seedPending;
 			g_seedPending = false;
 		}
+		wantActive = wantActive && HelperImpl::GetSingleton().GetFocusedClientId() == wantClient;
 
 		vr::IVROverlay* ov = GetOverlay();
 		if (!ov)
