@@ -38,7 +38,10 @@ namespace ImGuiVRHelper::VRKeyboard
 		std::string g_currentText;
 		bool g_closed = false;
 
-		// Input-thread-only, except g_shownClient which the render-thread GetText /
+		// Held for a whole Tick, whose calling thread can change once per session.
+		std::mutex g_tickMutex;
+
+		// Tick-only, except g_shownClient which the render-thread GetText /
 		// ConsumeClosed also read (hence atomic).
 		bool g_shown = false;
 		std::atomic<uint32_t> g_shownClient{ 0 };
@@ -157,6 +160,7 @@ namespace ImGuiVRHelper::VRKeyboard
 
 	void Tick()
 	{
+		std::scoped_lock tickLock(g_tickMutex);
 		bool wantActive;
 		uint32_t wantClient;
 		std::string seed;

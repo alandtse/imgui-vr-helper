@@ -22,6 +22,7 @@
 #include "Overlay.h"
 #include "OverlayTinter.h"
 #include "RuntimeOverlay.h"
+#include "VRKeyboard.h"
 #include "VrikCompat.h"
 #include "internal/D3D11StateGuard.h"
 #include "internal/Detour.h"
@@ -914,6 +915,10 @@ float4 main(PS_INPUT input) : SV_TARGET
 				} catch (const std::exception& e) {
 					logs::error("RuntimeOverlay: submit tick failed: {}", e.what());
 					RuntimeOverlay::ReportFault("native overlay submit threw");
+				}
+				if (eye == vr::Eye_Left && RuntimeOverlay::SubmitOwnsOverlayCalls() &&
+					!g_renderDisabled.load(std::memory_order_relaxed)) {
+					VRKeyboard::Tick();
 				}
 
 				if (!g_renderDisabled.load(std::memory_order_relaxed) &&
