@@ -83,10 +83,10 @@ rather than as a screenshot.
 
 ### Native overlay (experimental)
 
-`useRuntimeOverlay = true` composites the focused menu as a SteamVR runtime
-overlay layer instead of drawing it into the eye buffers, so temporal upscalers
-and frame generation don't smear it. One thread owns the layer: the
-IVRCompositor::Submit detour thread that already draws into the submitted eye
+`useRuntimeOverlay = true` composites the focused menu as a runtime overlay
+layer (SteamVR overlay or OpenComposite OpenXR quad) instead of drawing it into
+the eye buffers, so temporal upscalers and frame generation don't smear it. One
+thread owns the layer: the IVRCompositor::Submit detour thread that already draws into the submitted eye
 texture with the game's D3D11 immediate context. That thread copies the panel
 into a helper-owned texture, draws the helper cursor into that copy only, and
 makes every overlay call; a tick on any other thread is refused. The in-scene
@@ -94,15 +94,20 @@ panel stands down only after every requested anchor accepts its width,
 transform and texture for consecutive frames (all anchors for
 `attachMode = Both`), so a half-hosted panel never replaces the menu.
 
-Hosting is limited to SteamVR. The helper classifies the module that implements
-the clean texture-submission overlay interface, and accepts only the stock
+Hosting is limited to SteamVR and OpenComposite. For SteamVR, the helper
+classifies the module that implements the clean texture-submission overlay
+interface, and accepts only the stock
 `<runtime>\bin\vrclient_x64.dll` under a runtime root listed in
 `openvrpaths.vrpath` whose Win32 version identity is Valve Corporation's VR
 Client. A matching file name or registered location alone is not accepted. A
 game proxy, an unregistered runtime, a wrapper under a registered root, and the
 null/headless driver all keep the in-scene menu with a status that says why.
-OpenComposite has no readiness/capability query this helper can verify, so it
-also stays in-scene rather than treating a possibly no-op call as presentation.
+OpenComposite is recognized by the exports of the module that implements the
+overlay interface, not by its file name, because it can be installed as
+`vrclient_x64.dll`. With `enableLayers=false` in `opencomposite.ini` it accepts
+overlay calls without showing them, so the menu stays in-scene. The menu also
+returns in-scene while the headset session is inactive, for example when the
+headset is taken off.
 The two-frame confirmation is bound to the first accepted frame's client,
 configuration, tracking origin, anchor mask and texture generation, so a change
 cannot inherit a partial streak; both anchors of `attachMode = Both` must

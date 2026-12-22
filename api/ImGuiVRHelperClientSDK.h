@@ -423,7 +423,8 @@ namespace ImGuiVRHelperPluginAPI
 				const ImGuiContext* g = ImGui::GetCurrentContext();
 				if (UserActivatedField(*g))
 					m_kbRequestedField = g->ActiveId;
-				if (io.WantTextInput && m_kbDismissCooldown == 0 && m_kbRequestedField != 0 && m_kbRequestedField == g->ActiveId) {
+				if (io.WantTextInput && m_kbDismissCooldown == 0 && m_kbRequestedField != 0 && m_kbRequestedField == g->ActiveId &&
+					m_helper->IsOverlayVisible()) {
 					std::string seed;
 					if (g->InputTextState.ID != 0 && g->InputTextState.ID == g->ActiveId) {
 						if (const int len = InputTextStateLen(g->InputTextState); len > 0)
