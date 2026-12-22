@@ -36,6 +36,21 @@
 // overlay cycle is a stick-click, and close/exit is grip — so a focused client
 // effectively owns the off-panel face buttons.
 //
+// Input pitfalls (each one has shipped as a "stuck / dead trigger" bug):
+//   - One writer per mouse button. While connected, PumpInput owns the wand's
+//     io.AddMouseButtonEvent calls. Feed the desktop mouse's buttons from the raw
+//     mouse device (e.g. a PollInputDevices hook, INPUT_DEVICE::kMouse) -- NOT
+//     from engine menu events (Scaleform kMouseDown/kMouseUp), which aren't
+//     guaranteed physical-mouse-only or paired; an unpaired down holds the button
+//     forever. Cursor position needs no work: the wand sets it on-panel, and the
+//     stock Win32 backend reads the desktop cursor otherwise.
+//   - Pump once per frame from one call site (Update(), or ReconcileFocus +
+//     PumpKeyboard + PumpInput), every frame, menu open or not, before
+//     ImGui::NewFrame.
+//   - The VR keyboard owns the wand while it's up. It opens only for a field the
+//     user clicked or activated with a button; SetKeyboardFocusHere alone does
+//     not open it.
+//
 // Hard dependencies (include from a TU that has them): Dear ImGui (<imgui.h> +
 // <imgui_internal.h>) and the official DX11 backend (<imgui_impl_dx11.h>),
 // <d3d11.h>, and nlohmann/json (pulled by ImGuiVRHelperInput.h). RenderHud /
@@ -56,6 +71,7 @@
 #include <list>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <d3d11.h>
@@ -83,6 +99,16 @@ namespace ImGuiVRHelperPluginAPI
 			return state.TextLen;
 		else
 			return state.CurLenA;
+	}
+
+	/// Clears mouse state; before ImGui 1.90.9, ClearInputKeys did that and ClearInputMouse didn't exist.
+	template <typename T>
+	void ClearMouseState(T& io)
+	{
+		if constexpr (requires { io.ClearInputMouse(); })
+			io.ClearInputMouse();
+		else
+			io.ClearInputKeys();
 	}
 
 	/// Per-controller color encoding, matching the helper's controller-map UI:
@@ -221,7 +247,10 @@ namespace ImGuiVRHelperPluginAPI
 			m_kbShown = false;
 			m_kbDelivered.clear();
 			m_kbDismissCooldown = 0;
+			m_kbFieldLostFrames = 0;
+			m_kbRequestedField = 0;
 			m_offPanelParked = false;
+			m_prevActive = false;
 			m_id = 0;
 		}
 
@@ -360,10 +389,11 @@ namespace ImGuiVRHelperPluginAPI
 		// ---- Text entry ------------------------------------------------
 
 		/// Automatic VR text entry. Call once per frame, before your NewFrame, on
-		/// your menu's ImGui context. Whenever ANY text field is focused
-		/// (io.WantTextInput) it shows the VR keyboard and replays the runtime's
-		/// text into the active field — no per-field wrapping. No-op when the helper
-		/// predates 002 or the runtime has no keyboard.
+		/// your menu's ImGui context. When the user clicks or button-activates ANY
+		/// text field it shows the VR keyboard and replays the runtime's text into the
+		/// active field — no per-field wrapping. Focus set from code
+		/// (SetKeyboardFocusHere) doesn't open it.
+		/// No-op when the helper predates 002 or the runtime has no keyboard.
 		void PumpKeyboard()
 		{
 			// A caller can end up here with no ImGui context current -- most often
@@ -390,14 +420,18 @@ namespace ImGuiVRHelperPluginAPI
 				// InputText in InputTextState (imgui_internal.h). The cooldown after a
 				// dismiss keeps the OK-trigger release (and its wand click) from
 				// re-opening the keyboard on the same field a frame later.
-				if (io.WantTextInput && m_kbDismissCooldown == 0 && m_helper->IsOverlayVisible()) {
+				const ImGuiContext* g = ImGui::GetCurrentContext();
+				if (UserActivatedField(*g))
+					m_kbRequestedField = g->ActiveId;
+				if (io.WantTextInput && m_kbDismissCooldown == 0 && m_kbRequestedField != 0 && m_kbRequestedField == g->ActiveId &&
+					m_helper->IsOverlayVisible()) {
 					std::string seed;
-					if (ImGuiContext* g = ImGui::GetCurrentContext();
-						g && g->InputTextState.ID != 0 && g->InputTextState.ID == g->ActiveId) {
+					if (g->InputTextState.ID != 0 && g->InputTextState.ID == g->ActiveId) {
 						if (const int len = InputTextStateLen(g->InputTextState); len > 0)
 							seed.assign(g->InputTextState.TextA.Data, static_cast<std::size_t>(len));
 					}
 					m_kbShown = true;
+					m_kbFieldLostFrames = 0;
 					m_kbDelivered = seed;
 					m_helper002->SetKeyboardActive(m_id, true, seed.c_str());
 				}
@@ -409,17 +443,20 @@ namespace ImGuiVRHelperPluginAPI
 			// focused makes WantTextInput re-open the keyboard the very next frame, so
 			// the user would have to press OK twice. The cooldown guards the same frame
 			// against the OK-trigger's wand click re-focusing the field.
-			if (m_helper002->ConsumeKeyboardClosed(m_id) || !m_helper->IsOverlayVisible()) {
+			m_kbFieldLostFrames = io.WantTextInput ? 0 : m_kbFieldLostFrames + 1;
+			if (m_helper002->ConsumeKeyboardClosed(m_id) || !m_helper->IsOverlayVisible() ||
+				m_kbFieldLostFrames >= kKbFieldLostFrames) {
 				m_helper002->SetKeyboardActive(m_id, false, "");
 				m_kbShown = false;
+				m_kbRequestedField = 0;
 				m_kbDismissCooldown = kKbDismissCooldown;
 				ImGui::ClearActiveID();
 				return;
 			}
 
 			// Replay the runtime keyboard's text into the focused field as edits. Wand
-			// input is suppressed while shown, so a transient WantTextInput=false is
-			// just focus jitter, not a dismiss — keep it latched.
+			// input is suppressed while shown, so a brief WantTextInput=false is focus
+			// jitter, not a dismiss — keep it latched (up to kKbFieldLostFrames above).
 			char kb[512];
 			const uint32_t n = m_helper002->GetKeyboardText(m_id, kb, sizeof(kb));
 			const std::string cur(kb, n);
@@ -577,6 +614,16 @@ namespace ImGuiVRHelperPluginAPI
 				onRelease(Button::BY, [&](bool d) { io.AddKeyEvent(ImGuiKey_Tab, d); });
 				onRelease(Button::AX, [&](bool d) { io.AddKeyEvent(ImGuiKey_Enter, d); });
 			};
+
+			// ImGui state freezes while a closed menu runs no frames, so clear it when opening and closing.
+			if (std::exchange(m_prevActive, active) != active) {
+				ImGuiIO& io = ImGui::GetIO();
+				ClearMouseState(io);
+				ImGui::ClearActiveID();
+				io.WantTextInput = false;
+				m_kbRequestedField = 0;
+				m_stuckActiveIdTimer = 0.0f;
+			}
 
 			if (!active) {
 				forceReleases();
@@ -1046,6 +1093,13 @@ namespace ImGuiVRHelperPluginAPI
 		}
 
 	private:
+		static bool UserActivatedField(const ImGuiContext& g)
+		{
+			return g.ActiveIdSource == ImGuiInputSource_Mouse ||
+			       (g.IO.MouseClicked[ImGuiMouseButton_Left] && g.HoveredId == g.ActiveId) ||
+			       (g.ActiveIdIsJustActivated && ImGui::IsKeyPressed(ImGuiKey_Enter, false));
+		}
+
 		struct ComboEntry
 		{
 			Client* owner = nullptr;
@@ -1203,6 +1257,10 @@ namespace ImGuiVRHelperPluginAPI
 		// stays suppressed, so the OK-trigger release can't re-focus the field.
 		static constexpr int kKbDismissCooldown = 30;
 		int m_kbDismissCooldown = 0;
+		// Frames without a focused field before the shown keyboard closes; shorter gaps are focus jitter.
+		static constexpr int kKbFieldLostFrames = 30;
+		int m_kbFieldLostFrames = 0;
+		ImGuiID m_kbRequestedField = 0;
 
 		// OnFrame snapshot (frame thread → render thread).
 		mutable std::mutex m_mutex;
@@ -1232,6 +1290,7 @@ namespace ImGuiVRHelperPluginAPI
 		// One-shot latch for the off-panel cursor park (see PumpInput): set once the park has been
 		// emitted for the current off-panel stretch, re-armed when the wand returns to the panel.
 		bool m_offPanelParked = false;
+		bool m_prevActive = false;
 
 		bool m_panelWasShowing = false;  // RenderToPanel clear-once
 
