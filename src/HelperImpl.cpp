@@ -37,9 +37,22 @@
 #include <filesystem>
 #include <format>
 #include <random>
+#include <utility>
 
 namespace
 {
+	// Skyrim's IVRSystem can report a held trigger across several physical clicks.
+	vr::IVRSystem* DirectInputSystem()
+	{
+		const auto module = GetModuleHandleW(L"openvr_api.dll");
+		if (!module)
+			return nullptr;
+		const auto get = reinterpret_cast<decltype(&vr::VR_GetGenericInterface)>(GetProcAddress(module, "VR_GetGenericInterface"));
+		vr::EVRInitError error{};
+		auto* system = get ? get(vr::IVRSystem_Version, &error) : nullptr;
+		return error == vr::VRInitError_None ? static_cast<vr::IVRSystem*>(system) : nullptr;
+	}
+
 	// on_rebind for the helper-owned open/close combos: persist the new chord to
 	// settings so a rebind survives a restart.
 	void PersistOpenMenuKeys(const ImGuiVRHelperPluginAPI::InputCombo*, std::size_t, void*)
@@ -1239,7 +1252,7 @@ namespace ImGuiVRHelper
 			overlayState.wandState.isIntersecting = false;
 		}
 
-		UpdatePokeContact(overlayState.wandState.isIntersecting.load(std::memory_order_relaxed),
+		UpdatePokeContact(s.enablePokeClick && overlayState.wandState.isIntersecting.load(std::memory_order_relaxed),
 			overlayState.wandState.depthMeters.load(std::memory_order_relaxed));
 	}
 
@@ -1777,6 +1790,11 @@ namespace ImGuiVRHelper
 			suppressForwarding = (dragging && !clientRequestedDrag) || m_dragInputSettling;
 		}
 
+		const auto& overlay = Overlay::State::GetSingleton();
+		const auto triggerFocus = overlay.settings.usePhysicalTriggerInput && !overlay.debugPointer.active ? focused : 0u;
+		if (std::exchange(m_triggerFocus, triggerFocus) != triggerFocus)
+			m_triggers[0] = m_triggers[1] = {};
+
 		for (const auto& sn : snapshot) {
 			ImGuiVRHelperPluginAPI::Frame perClient = baseFrame;
 			if (sn.flags & ImGuiVRHelperPluginAPI::kClientFlag_HUDMode) {
@@ -1819,6 +1837,32 @@ namespace ImGuiVRHelper
 					h->trigger = h->grip = 0.0f;
 					h->stick_x = h->stick_y = h->pad_x = h->pad_y = 0.0f;
 				}
+			}
+
+			if (sn.id == triggerFocus && sn.on_frame) {
+				static auto* const direct = DirectInputSystem();
+				const Util::OpenVRContext game;
+				const bool active = !recording && !maskInput && !suppressForwarding && !m_quickSelectActive &&
+				                    (!dragging || clientRequestedDrag);
+				const bool raw = active && direct && direct->IsInputAvailable();
+				const bool pokeRight = m_pokeContactPrimaryHand != Input::IsLeftHanded();
+				auto poll = [&](unsigned i, auto& hand, uint32_t stripped) {
+					const auto role = i ? vr::TrackedControllerRole_RightHand : vr::TrackedControllerRole_LeftHand;
+					const bool allowed = active && !(stripped & ButtonSources::Trigger::bit);
+					const auto id = raw && allowed ? direct->GetTrackedDeviceIndexForControllerRole(role) :
+					                                 vr::k_unTrackedDeviceIndexInvalid;
+					vr::VRControllerState_t state{};
+					const bool polled = id < vr::k_unMaxTrackedDeviceCount && direct->GetControllerState(id, &state, sizeof(state));
+					const bool valid = polled || (allowed && hand.haptic_token && game.IsValid() && game.system->IsInputAvailable() &&
+					                              game.system->GetControllerState(hand.haptic_token - 1, &state, sizeof(state)));
+					const bool down = (state.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger)) != 0;
+					const bool grip = (state.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_Grip)) != 0;
+					const bool poke = m_pokeContactLatched && pokeRight == (i == 1);
+					const auto token = polled ? id + 1 : (valid ? hand.haptic_token : 0u);
+					m_triggers[i].Update(hand, token, down, wandHit && !grip, poke);
+				};
+				poll(0, perClient.left, stripLeft);
+				poll(1, perClient.right, stripRight);
 			}
 
 			if (suppressForwarding) {
