@@ -1854,7 +1854,7 @@ namespace ImGuiVRHelper
 					vr::VRControllerState_t state{};
 					const bool polled = id < vr::k_unMaxTrackedDeviceCount && direct->GetControllerState(id, &state, sizeof(state));
 					const bool valid = polled || (allowed && hand.haptic_token && game.IsValid() && game.system->IsInputAvailable() &&
-					                              game.system->GetControllerState(hand.haptic_token - 1, &state, sizeof(state)));
+													 game.system->GetControllerState(hand.haptic_token - 1, &state, sizeof(state)));
 					const bool down = (state.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger)) != 0;
 					const bool grip = (state.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_Grip)) != 0;
 					const bool poke = m_pokeContactLatched && pokeRight == (i == 1);
