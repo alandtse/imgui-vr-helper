@@ -1,12 +1,35 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH LicenseRef-Modding-Exception
 #pragma once
 
+#include "ImGuiVRHelperTypes.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
 
 namespace ImGuiVRHelper::ButtonSources
 {
+	struct Trigger
+	{
+		static constexpr uint32_t bit = 1u << static_cast<uint32_t>(ImGuiVRHelperPluginAPI::Button::TriggerClick);
+		uint32_t device = 0;
+		bool armed = false, physical = false, held = false;
+
+		void Update(ImGuiVRHelperPluginAPI::Hand& hand, uint32_t token, bool down, bool allowPress, bool poke)
+		{
+			const bool previous = held;
+			if (!token || device != token)
+				*this = { token };
+			physical = down && (physical || (armed && allowPress));
+			armed = token && !down;
+			held = token && (physical || poke);
+			hand.buttons_held = (hand.buttons_held & ~bit) | (held ? bit : 0u);
+			hand.buttons_pressed = (hand.buttons_pressed & ~bit) | (held && !previous ? bit : 0u);
+			hand.buttons_released = (hand.buttons_released & ~bit) | (!held && previous ? bit : 0u);
+			hand.trigger = held ? 1.f : 0.f;
+		}
+	};
+
 	enum class Source : uint8_t
 	{
 		Physical,
