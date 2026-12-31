@@ -96,11 +96,12 @@ jobs:
           set -euo pipefail
           tag="${{ needs.semantic-release.outputs.new_release_git_tag }}"
           stage="imgui-vr-helper-${tag}"
-          # User archive ships only the plugin; docs/license live in the repo and
-          # the GitHub Release page, and the LGPL client API is consumed via source
-          # (FetchContent), not from the Nexus download.
+          # User archive ships the plugin and its third-party notices; docs/license
+          # live in the repo and the GitHub Release page, and the LGPL client API is
+          # consumed via source (FetchContent), not from the Nexus download.
           mkdir -p "$stage/SKSE/Plugins"
           cp bin/imgui-vr-helper.dll bin/imgui-vr-helper.pdb "$stage/SKSE/Plugins/"
+          cp -r bin/Docs "$stage/"
           7z a -t7z -mx=9 "${stage}.7z" "$stage"
           echo "archive=${stage}.7z" >> "$GITHUB_OUTPUT"
           echo "Built ${stage}.7z:"

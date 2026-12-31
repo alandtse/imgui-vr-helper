@@ -68,6 +68,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path staging | Out-Null
           Copy-Item "$out/imgui-vr-helper.dll" staging/
           Copy-Item "$out/imgui-vr-helper.pdb" staging/
+          Copy-Item "$out/Docs" staging/ -Recurse
 
       - name: Upload binaries
         uses: actions/upload-artifact@v7
