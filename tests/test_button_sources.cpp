@@ -82,3 +82,27 @@ TEST_CASE("button sources reject out of range keys and sources")
 	CHECK(state.IsDown(kTriggerKey));
 	CHECK_FALSE(state.IsDown(kGripKey));
 }
+
+TEST_CASE("focused trigger pairs edges across stale input, touch and disconnects")
+{
+	ImGuiVRHelper::ButtonSources::Trigger trigger;
+	ImGuiVRHelperPluginAPI::Hand hand{};
+	hand.haptic_token = 1;
+	auto sample = [&](bool down, bool hit = true, bool poke = false, bool valid = true) {
+		hand.buttons_held = hand.buttons_pressed = hand.buttons_released = trigger.bit | 1u;
+		trigger.Update(hand, valid ? hand.haptic_token : 0u, down, hit, poke);
+		CHECK(hand.buttons_held == (hand.trigger ? trigger.bit | 1u : 1u));
+		CHECK((hand.buttons_pressed & hand.buttons_released) == 1u);
+		return int(hand.buttons_pressed != 1u) - int(hand.buttons_released != 1u);
+	};
+	CHECK(sample(true) == 0);
+	CHECK(sample(false) == 0);
+	CHECK(sample(true, false) == 0);
+	CHECK(sample(true) == 0);
+	CHECK(sample(false, true, true) == 1);
+	CHECK(sample(true) == 0);
+	CHECK(sample(false, false) == -1);
+	CHECK(sample(true) == 1);
+	CHECK(sample(true, true, false, false) == -1);
+	CHECK(sample(true) == 0);
+}

@@ -320,6 +320,8 @@ namespace ImGuiVRHelper::SettingsUI
 				if (ImGui::IsItemHovered())
 					ImGui::SetTooltip("Tint of the helper-drawn pointer's fill; its outline stays dark for contrast.");
 				RenderCursorPreview(s);
+				ImGui::Checkbox("Poll OpenVR triggers for focused menus", &s.usePhysicalTriggerInput);
+				ImGui::Checkbox("Click by touching the panel", &s.enablePokeClick);
 				ImGui::Checkbox("Grip-to-drag repositioning", &s.enableDragToReposition);
 				if (ImGui::IsItemHovered())
 					ImGui::SetTooltip("Hold grip and move your hand to reposition the overlay;\nthumbstick up/down moves it farther/closer.");

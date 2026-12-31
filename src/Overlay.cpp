@@ -74,6 +74,8 @@ namespace ImGuiVRHelper::Overlay
 			s.cursorColor[2] = tomlGet<float>(t, "cursorColorB", s.cursorColor[2]);
 			s.cursorColor[3] = tomlGet<float>(t, "cursorColorA", s.cursorColor[3]);
 			s.useInputLeases = tomlGet<bool>(t, "useInputLeases", s.useInputLeases);
+			s.usePhysicalTriggerInput = tomlGet<bool>(t, "usePhysicalTriggerInput", s.usePhysicalTriggerInput);
+			s.enablePokeClick = tomlGet<bool>(t, "enablePokeClick", s.enablePokeClick);
 			s.enableDragToReposition = tomlGet<bool>(t, "enableDragToReposition", s.enableDragToReposition);
 			s.onlyOpenWhilePaused = tomlGet<bool>(t, "onlyOpenWhilePaused", s.onlyOpenWhilePaused);
 			s.showWelcome = tomlGet<bool>(t, "showWelcome", s.showWelcome);
@@ -217,6 +219,8 @@ namespace ImGuiVRHelper::Overlay
 			    << "# Route-on-press input leases; false reverts to the legacy input routing\n"
 			    << "# (kill-switch, remove after one release cycle)\n"
 			    << "useInputLeases = " << (s.useInputLeases ? "true" : "false") << "\n"
+			    << "usePhysicalTriggerInput = " << (s.usePhysicalTriggerInput ? "true" : "false") << "\n"
+			    << "enablePokeClick = " << (s.enablePokeClick ? "true" : "false") << "\n"
 			    << "enableDragToReposition = " << (s.enableDragToReposition ? "true" : "false") << "\n"
 			    << "onlyOpenWhilePaused = " << (s.onlyOpenWhilePaused ? "true" : "false") << "\n"
 			    << "showWelcome = " << (s.showWelcome ? "true" : "false") << "\n"
