@@ -161,6 +161,7 @@ cbuffer DepthCB : register(b0)
 	float2 depthScale;      // sceneDepth texel size / submit texel size (upscaling can leave the
 	                        // depth buffer at a lower internal resolution than the submit target)
 	float  reversedDepth;
+	float  depthOffsetX;
 };
 struct PS_INPUT
 {
@@ -171,7 +172,7 @@ float4 main(PS_INPUT input) : SV_TARGET
 {
 	float4 col = shaderTexture.Sample(sampleType, input.uv);
 	if (depthTestEnable > 0.5f) {
-		float sd = sceneDepth.Load(int3(int2(input.pos.xy * depthScale), 0));
+		float sd = sceneDepth.Load(int3(int2(input.pos.xy * depthScale + float2(depthOffsetX, 0.0f)), 0));
 		if (reversedDepth > 0.5f)
 			sd = 1.0 - sd;
 		float sceneMetres = (cameraData.w / (cameraData.x - sd * cameraData.z)) * gameToMeter;
@@ -201,7 +202,7 @@ float4 main(PS_INPUT input) : SV_TARGET
 			float uvOffset[2] = { 0.0f, 0.0f };  // TEXCOORD5.zw
 		};
 
-		// Mirrors the DepthCB cbuffer in kWorldQuadDepthPixelShader (48 bytes, 16-byte aligned).
+		// Mirrors the DepthCB cbuffer in kWorldQuadDepthPixelShader (64 bytes, 16-byte aligned).
 		struct WorldQuadDepthParams
 		{
 			float cameraData[4] = { 0.0f, 0.0f, 0.0f, 0.0f };  // far, near, far-near, far*near (game units)
@@ -213,7 +214,10 @@ float4 main(PS_INPUT input) : SV_TARGET
 			// sceneDepth texel size / submit texel size — see the SceneDepthInfo comment below.
 			float depthScale[2] = { 1.0f, 1.0f };
 			float reversedDepth = 0.0f;
+			float depthOffsetX = 0.0f;
+			float padding[3]{};
 		};
+		static_assert(sizeof(WorldQuadDepthParams) == 64);
 
 		struct Resources
 		{
@@ -1558,7 +1562,8 @@ float4 main(PS_INPUT input) : SV_TARGET
 	// against the game's scene depth (worldQuadDepthPS), so a billboard behind world geometry is
 	// correctly hidden.
 	void RenderWorldQuadPass(ID3D11DeviceContext* ctx, const EyeMatrices& matrices,
-		const std::vector<HelperImpl::WorldQuadClientSnapshot>& worldClients, float submitW, float submitH)
+		const std::vector<HelperImpl::WorldQuadClientSnapshot>& worldClients, vr::EVREye eye,
+		const D3D11_VIEWPORT& vp, float submitW, float submitH)
 	{
 		ZoneScopedN("InScene::WorldQuadPass");
 		if (worldClients.empty())
@@ -1622,6 +1627,14 @@ float4 main(PS_INPUT input) : SV_TARGET
 				const auto& state = RE::BSGraphics::State::GetSingleton()->GetRuntimeData();
 				depthParams.depthScale[0] = depthInfo.depthW * state.dynamicResolutionWidthRatio / submitW;
 				depthParams.depthScale[1] = depthInfo.depthH * state.dynamicResolutionHeightRatio / submitH;
+				// A full-eye submit can still sample side-by-side depth. In that case X scales twice as much as Y.
+				const auto& scale = depthParams.depthScale;
+				if (vp.TopLeftX == 0 && vp.TopLeftY == 0 && vp.Width == submitW && vp.Height == submitH &&
+					scale[0] > 1.8f * scale[1] && scale[0] < 2.2f * scale[1]) {
+					depthParams.depthScale[0] *= 0.5f;
+					if (eye == vr::Eye_Right)
+						depthParams.depthOffsetX = depthInfo.depthW * 0.5f;
+				}
 				depthParams.depthTestEnable = 1.0f;
 			}
 		}
@@ -1875,7 +1888,8 @@ float4 main(PS_INPUT input) : SV_TARGET
 
 		// World-anchored billboards first (they sit in the scene), then the
 		// head-locked HUD/panel surfaces on top.
-		RenderWorldQuadPass(ctx, matrices, worldClients, static_cast<float>(texDesc.Width), static_cast<float>(texDesc.Height));
+		RenderWorldQuadPass(ctx, matrices, worldClients, eye, vp,
+			static_cast<float>(texDesc.Width), static_cast<float>(texDesc.Height));
 
 		RenderHUDPass(ctx, matrices, s, hudClients);
 
